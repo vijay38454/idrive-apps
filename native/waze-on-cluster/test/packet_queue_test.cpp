@@ -274,6 +274,23 @@ int main()
         q.wake();
         ok("wake: a packet waiting still comes out", q.pop(&p, 0) && p.data.size() == 32);
     }
+    {
+        /* The receive queue's size (video_producer.h kQueuePackets, 1024):
+         * a burst of 1000 MTU datagrams, six times the most seen waiting on
+         * the car (165), comes out whole and in order; once the ring has
+         * cycled, the slots hold about 1.4 MB, not 4096 slots' 5.6 MB. */
+        PacketQueue q(1024, 6 << 20);
+        PacketQueue::Packet p;
+        bool whole = true;
+        for (uint32_t round = 0; round < 3; round++) {
+            push_n(q, round * 1000, 1000, 1400, 1);
+            for (uint32_t i = 0; i < 1000; i++)
+                whole = whole && q.pop(&p, 0) && id(p) == round * 1000 + i && p.dropped == 0;
+        }
+        ok("1024 slots: a burst of 1000 datagrams (above the car's high-water of 165) comes out whole, in order",
+           whole && q.overflows() == 0 && q.high_water() == 1000 && !q.pop(&p, 0));
+        ok("1024 slots: at most about 1.4 MB held once the ring has cycled", q.held_bytes() <= 1024 * 1400 + 2048);
+    }
     if (failures) {
         std::printf("%d check(s) failed\n", failures);
         return 1;

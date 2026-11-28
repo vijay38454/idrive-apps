@@ -32,8 +32,8 @@
  *            displayed size (1088x480 px at 138x61 mm, view area the full
  *            frame) and the phone renders its cluster map at that size. The
  *            safe area, where the phone keeps its guidance UI, is the part of
- *            the frame the gauges leave visible, from 8 rows below the top
- *            (504x432 at 286,8). `--res WxH` picks another pixel size at the same
+ *            the frame the gauges leave visible, at the very top of the map
+ *            (504x380 at 286,0). `--res WxH` picks another pixel size at the same
  *            physical size, `--safe` another safe area; `--res stock`, and
  *            `--panel mid`, keep the build's stock geometry.
  *            `--phys WxH` advertises another physical size instead of 138x61
@@ -42,6 +42,14 @@
  *            the mm Cast declares for its 984x480 display, or one of the
  *            steps between 138x61 and 180x88 (145x65, 150x68, 155x72,
  *            160x75, 165x78, 170x82, 175x85).
+ *
+ *   fps      (`--fps 30`, patchd's default on the high panel) the cluster
+ *            display's maxFPS, 60 in the build, 30 as Cast declares it: one
+ *            site in the cluster display builder, so the phone sends the
+ *            cluster stream 30 pictures a second; the main display's rate
+ *            and the constant it reads stay as they are. A build where the
+ *            site is not found gets the other edits without it. Without
+ *            the option the plan is byte for byte the plan before it.
  *
  *   mapurl   the cluster display's initial URL. CarPlay hands the phone an
  *            empty initial URL for the cluster display, so the phone streams
@@ -95,7 +103,7 @@
  *
  *   carplay_patch.js status  [--target <file>] [--coding <shm>]
  *   carplay_patch.js probe   [<file>]
- *   carplay_patch.js plan    --panel high|mid [--sink <url> | --capture <fifo>] [--res WxH|stock] [--safe WxH+X+Y|full] [--showui eta|noeta] [--start-page map|root] [--phys WxH, a size of PHYS] --out <file> [--target <file>] [--coding <shm>] [--unproven]
+ *   carplay_patch.js plan    --panel high|mid [--sink <url> | --capture <fifo>] [--res WxH|stock] [--safe WxH+X+Y|full] [--showui eta|noeta] [--start-page map|root] [--phys WxH, a size of PHYS] [--fps 30] --out <file> [--target <file>] [--coding <shm>] [--unproven]
  *   carplay_patch.js overlay --plan <file> [--target <file>]
  *   carplay_patch.js revert  [--target <file>] [--yes] [--drop-backup]
  *   carplay_patch.js verify  [--target <file>]
@@ -177,11 +185,12 @@ function physOurs(g) {
 }
 /* The default safe area in the 1088x480 frame (PATCH.md "Safe area"): x
  * from BMW's own IC_MID safe area (which lies inside the map area), the top
- * 8 rows below the map's top edge, so Apple's turn card sits at the top of
- * the map. Other --res sizes scale it. The safe areas earlier releases wrote
- * (504x368 at 286,72; 0.10.6's 476x306 at 306,72) read as patched, and the
+ * at the map's very top edge and 380 rows tall, so the phone's turn card
+ * sits at the top of the map; the box HIGH_DEFAULTS writes. Other --res
+ * sizes scale it. The safe areas earlier releases wrote (504x432 at 286,8;
+ * 504x368 at 286,72; 0.10.6's 476x306 at 306,72) read as patched, and the
  * patch rewrites them. */
-var SAFE_DEFAULT = { x: 286, y: 8, w: 504, h: 432 };
+var SAFE_DEFAULT = { x: 286, y: 0, w: 504, h: 380 };
 var EDITS = ['variant', 'sink', 'selfstart', 'res'];
 var URL_EDITS = ['mapurl', 'showui'];
 
@@ -323,7 +332,15 @@ function classify(buf) {
     var loc = locator.locate(buf);
     if (!loc.elf) return { ok: false, reason: loc.reason, loc: loc, size: buf.length };
     return { ok: true, loc: loc, size: buf.length, variant: variantState(buf, loc.variant), sink: sinkState(buf, loc.sink),
-             selfstart: selfstartState(buf, loc.selfstart), res: resState(buf, loc.res), mapurl: mapUrlState(loc.mapurl), showui: showUiState(loc.showui) };
+             selfstart: selfstartState(buf, loc.selfstart), res: resState(buf, loc.res), mapurl: mapUrlState(loc.mapurl), showui: showUiState(loc.showui),
+             fps: fpsState(loc.fps) };
+}
+
+/* The cluster display's frame rate (--fps): absent where the locator does
+ * not find its one site, else original or patched (form). */
+function fpsState(m) {
+    if (!m || !m.ok) return { state: 'absent', reason: m ? m.reason : 'frame rate: not located' };
+    return m.is === 'stock' ? { state: 'original', at: m.at } : { state: 'patched', form: m.is, at: m.at };
 }
 
 /* Why the patcher does not recognise the build: [] when every edit is found
@@ -341,7 +358,7 @@ function notPristine(c) {
     var bad = unrecognised(c);
     if (bad.length) return brief(bad);
     var edited = EDITS.filter(function (e) { return c[e].state !== 'original'; }).concat(mapUrlOurs(c.mapurl) ? ['mapurl'] : [],
-        showUiOurs(c.showui) ? ['showui'] : []);
+        showUiOurs(c.showui) ? ['showui'] : [], c.fps.state === 'patched' ? ['fps'] : []);
     return edited.length ? edited.join(', ') + ' edited' : null;
 }
 
@@ -364,11 +381,16 @@ function located(loc) {
 /* The byte ranges the edits write in the classified image `c`, the URL
  * edits' where the locator finds them: the patch changes only these, and revert
  * restores only these, so changes another tool made elsewhere stay. */
-function regions(c) {
+function regions(c, fps) {
     var out = located(c.loc);
     URL_EDITS.forEach(function (e) { if (c[e].sites) out = out.concat(c[e].sites.map(function (s) { return [s[0], s[1].length / 2]; })); });
+    if (fpsRegion(c, fps)) out.push([c.fps.at, locator.FPS_FORMS['30'].length]);
     return out;
 }
+/* The frame rate's site is an edit region only where it is written (fps,
+ * the plan writes it) or already patched, so a plan without --fps lists
+ * exactly the regions it did before the option. */
+function fpsRegion(c, fps) { return c.fps.state !== 'absent' && (!!fps || c.fps.state === 'patched'); }
 
 /* Two classified images are the same build: the same size, build-id and
  * sites of the four required edits. */
@@ -399,6 +421,12 @@ function describe(name, s) {
         : 'PATCHED (ShowUI asks the phone for ' + SHOWUI_URL + ', with the arrival-time card)';
     if (name === 'selfstart') return s.state === 'original' ? 'ORIGINAL (waits for NavController; stream never starts)' : 'SELF-START (CarPlay starts the cluster stream itself)';
     return s.state === 'original' ? 'ORIGINAL (IC_HIGH advertises ' + s.res.w + 'x' + s.res.h + ')' : 'PATCHED (IC_HIGH advertises ' + geomText(s.res) + ')';
+}
+
+/* The cluster display's frame rate, where the build has its site. */
+function fpsLine(c) {
+    if (c.fps.state === 'patched') line('fps', 'PATCHED (the cluster display advertises maxFPS ' + c.fps.form + ', not ' + locator.FPS_STOCK + ')');
+    else if (c.fps.state === 'original') line('fps', 'ORIGINAL (the cluster display advertises maxFPS ' + locator.FPS_STOCK + ')');
 }
 
 function header(target, buf, c) {
@@ -438,6 +466,7 @@ function cmdStatus(target, codingFile) {
     line('known', bad.length ? 'NO — ' + brief(bad) : bakWhy ? 'NO — ' + bakWhy
         : why ? 'yes, modified build (' + why + ')' : 'yes, pristine ' + label(c));
     EDITS.concat(URL_EDITS).forEach(function (e) { line(e, describe(e, c[e])); });
+    fpsLine(c);
     line('backup', hasBak ? bak : 'none');
 }
 
@@ -509,7 +538,7 @@ function resFor(panel, res, safe, phys) {
         g.safew = w; g.safeh = h; g.safex = 0; g.safey = 0;
     } else if (safe !== undefined) {
         var sm = /^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$/.exec(safe || '');
-        if (!sm) die('--safe needs WxH+X+Y (e.g. 504x432+286+8) or "full"');
+        if (!sm) die('--safe needs WxH+X+Y (e.g. 504x380+286+0) or "full"');
         g.safew = parseInt(sm[1], 10); g.safeh = parseInt(sm[2], 10);
         g.safex = parseInt(sm[3], 10); g.safey = parseInt(sm[4], 10);
         if (g.safew < 16 || g.safeh < 16 || g.safex + g.safew > w || g.safey + g.safeh > h)
@@ -619,7 +648,7 @@ function restorePlan(target, cur, c) {
  * 'root' or absent), wrong (why the edited image does not read as exactly
  * the requested state, at the same sites, changed only in the edit regions;
  * null when it does) }. The in-memory plan (plan) comes from here. */
-function edited(buf, c, orig, panel, sinkUrl, wantRes, showui, start) {
+function edited(buf, c, orig, panel, sinkUrl, wantRes, showui, start, fps) {
     var slotLen = locator.SINK_STOCK.length;
     var loc = c.loc, out = Buffer.from(buf), changed = [];
     function put(what, off, bytes) {
@@ -666,6 +695,12 @@ function edited(buf, c, orig, panel, sinkUrl, wantRes, showui, start) {
         put('ShowUI URL -> ' + (noeta ? SHOWUI_NOETA_URL : SHOWUI_URL), s[0], Buffer.from(s[1], 'hex'));
     });
 
+    /* The cluster display's frame rate (--fps), where the build has its
+     * site; else the backup's stock bytes where it is patched. */
+    if (fps !== undefined && c.fps.state !== 'absent') {
+        writes.fps = fps;
+        put('frame rate -> ' + fps, c.fps.at, locator.FPS_FORMS[fps]);
+    } else if (c.fps.state === 'patched') put('frame rate -> stock', c.fps.at, orig.slice(c.fps.at, c.fps.at + locator.FPS_FORMS['30'].length));
 
     /* The edited image must read as exactly the requested state, at the same
      * sites, changed only in the edit regions, before it is written. */
@@ -676,7 +711,8 @@ function edited(buf, c, orig, panel, sinkUrl, wantRes, showui, start) {
         : cc.res.state !== (wantRes ? 'patched' : 'original') ? 'resolution'
         : cc.mapurl.state !== (writes.mapurl ? 'patched' : 'absent') || (writes.mapurl && cc.mapurl.page !== (root ? 'root' : 'map')) ? 'map URL'
         : cc.showui.state !== (writes.showui ? (form === 'eta' ? 'patched' : form) : 'absent') ? 'ShowUI URL'
-        : !onlyRegionsDiffer(buf, out, regions(c)) ? 'bytes outside the edit regions' : null;
+        : cc.fps.state !== (writes.fps ? 'patched' : c.fps.state === 'absent' ? 'absent' : 'original') || (writes.fps && cc.fps.form !== writes.fps) ? 'frame rate'
+        : !onlyRegionsDiffer(buf, out, regions(c, writes.fps)) ? 'bytes outside the edit regions' : null;
     return { out: out, changed: changed, writes: writes, wrong: wrong };
 }
 
@@ -789,9 +825,10 @@ function repairMode(target, yes) {
 /* ---- in memory (PATCH.md "In memory") ---- */
 
 /* The names of the regions regions(c) lists, in its order. */
-function regionNames(c) {
+function regionNames(c, fps) {
     var out = ['variant', 'sink', 'selfstart', 'res-mm', 'res-px', 'res-safe1', 'res-safe2'];
     URL_EDITS.forEach(function (e) { if (c[e].sites) c[e].sites.forEach(function (s, i) { out.push(e + '-' + (i + 1)); }); });
+    if (fpsRegion(c, fps)) out.push('fps');
     return out;
 }
 
@@ -802,7 +839,7 @@ function regionNames(c) {
  * check tells a process running another mode's sink apart). Each region
  * lies in one file-backed PT_LOAD part. { text, edits (the regions that
  * change) } or { err }. */
-function planText(buf, out, c) { return planOf(buf, out, regions(c), regionNames(c), c.loc.buildId); }
+function planText(buf, out, c, fps) { return planOf(buf, out, regions(c, fps), regionNames(c, fps), c.loc.buildId); }
 
 /* The plan of the edit regions rs ([[offset, length]], named by `names`)
  * between `buf` and its edited image `out`, for the build `id` (aapd's
@@ -896,12 +933,13 @@ function overlay(buf, text) {
  * arrival-time card; noeta the URL without it. --start-page root gives the
  * cluster display the full cluster page as its initial URL in place of the
  * map alone. --phys WxH, a size of PHYS, advertises that physical size in
- * place of 138x61 mm. Without them the plan is the one before the options;
+ * place of 138x61 mm. --fps 30 has the cluster display ask the phone for 30
+ * pictures a second, where the build has the site. Without them the plan is the one before the options;
  * patchd plans the high panel with them (defaultArgs). Writes the plan to
  * `outFile` by rename and prints one JSON line: build, version, sha256,
  * size, edits, coding ('ok', 'unreadable'), variant (the coding read, null
  * when unreadable), writes, planSha256. */
-function cmdPlan(target, panel, capture, sink, res, safe, showui, start, phys, codingFile, outFile) {
+function cmdPlan(target, panel, capture, sink, res, safe, showui, start, phys, fps, codingFile, outFile) {
     var hu = headUnit.refused();
     if (hu) die('refusing: ' + hu);
     if (!outFile) die('plan needs --out <file>');
@@ -909,6 +947,7 @@ function cmdPlan(target, panel, capture, sink, res, safe, showui, start, phys, c
     if (showui !== undefined && showui !== 'eta' && showui !== 'noeta') die('--showui must be eta or noeta');
     if (start !== undefined && start !== 'map' && start !== 'root') die('--start-page must be map or root');
     if (phys !== undefined && !Object.prototype.hasOwnProperty.call(PHYS, phys)) die('--phys must be ' + Object.keys(PHYS).slice(0, -1).join(', ') + ' or ' + Object.keys(PHYS).slice(-1)[0]);
+    if (fps !== undefined && !Object.prototype.hasOwnProperty.call(locator.FPS_FORMS, fps)) die('--fps must be ' + Object.keys(locator.FPS_FORMS).join(' or '));
     var coding = readCoding(codingFile), codingBad = codingRefusal(coding);
     if (codingBad) die('refusing: ' + codingBad);
     var wantRes = resFor(panel, res, safe, phys);
@@ -918,9 +957,9 @@ function cmdPlan(target, panel, capture, sink, res, safe, showui, start, phys, c
     if (bad.length) die('refusing: ' + bad.join('; '));
     var why = notPristine(c);
     if (why) die('in memory needs the pristine build on disk: ' + why);
-    var e = edited(buf, c, buf, panel, sinkUrl, wantRes, showui, start);
+    var e = edited(buf, c, buf, panel, sinkUrl, wantRes, showui, start, fps);
     if (e.wrong) die('refusing: the edited image does not verify (' + e.wrong + ')');
-    var p = planText(buf, e.out, c);
+    var p = planText(buf, e.out, c, e.writes.fps);
     if (p.err) die('refusing: ' + p.err);
     var o = overlay(buf, p.text);
     if (o.err || !o.buf.equals(e.out)) die('refusing: the plan does not reproduce the edited image (' + (o.err || 'bytes differ') + ')');
@@ -929,7 +968,7 @@ function cmdPlan(target, panel, capture, sink, res, safe, showui, start, phys, c
     fsyncFile(tmp);
     fs.renameSync(tmp, outFile);
     process.stdout.write(JSON.stringify({ build: c.loc.buildId, version: c.loc.version ? 'carplay ' + c.loc.version : label(c), sha256: sha256(buf), size: buf.length, edits: p.edits,
-        coding: coding.err ? 'unreadable' : 'ok', variant: coding.err ? null : coding.variant, writes: Object.assign({ mapurl: e.writes.mapurl, showui: e.writes.showui, res: e.writes.res ? resKey(e.writes.res) : null }, e.writes.start ? { start: e.writes.start } : {}),
+        coding: coding.err ? 'unreadable' : 'ok', variant: coding.err ? null : coding.variant, writes: Object.assign({ mapurl: e.writes.mapurl, showui: e.writes.showui, res: e.writes.res ? resKey(e.writes.res) : null }, e.writes.start ? { start: e.writes.start } : {}, e.writes.fps ? { fps: e.writes.fps } : {}),
         planSha256: sha256(Buffer.from(p.text)) }) + '\n');
 }
 
@@ -944,6 +983,7 @@ function cmdOverlay(target, planFile) {
     var c = classify(o.buf);
     if (!c.ok) { line('overlay', 'NO — ' + c.reason); return; }
     EDITS.concat(URL_EDITS).forEach(function (e) { line(e, describe(e, c[e])); });
+    fpsLine(c);
     line('edits', o.edits.join(' '));
     line('overlay', 'ok');
 }
@@ -993,6 +1033,8 @@ function parseArgs(argv) {
             a.showui = (i + 1 < argv.length && argv[i + 1].indexOf('--') !== 0) ? argv[++i] : null;
         } else if (t === '--start-page') {
             a.start = (i + 1 < argv.length && argv[i + 1].indexOf('--') !== 0) ? argv[++i] : null;
+        } else if (t === '--fps') {
+            a.fps = (i + 1 < argv.length && argv[i + 1].indexOf('--') !== 0) ? argv[++i] : null;
         } else if (t === '--phys') {
             a.phys = (i + 1 < argv.length && argv[i + 1].indexOf('--') !== 0) ? argv[++i] : null;
         } else a._.push(t);
@@ -1009,9 +1051,9 @@ function main() {
     else if (cmd === 'probe') cmdProbe(a.target || a._[1] || '/usr/bin/carplay');
     else if (cmd === 'revert') cmdRevert(target, a.yes, a.force, a.dropBackup);
     else if (cmd === 'verify') cmdVerify(target);
-    else if (cmd === 'plan') cmdPlan(target, a.panel, a.capture, a.sink, a.res, a.safe, a.showui, a.start, a.phys, coding, a.out);
+    else if (cmd === 'plan') cmdPlan(target, a.panel, a.capture, a.sink, a.res, a.safe, a.showui, a.start, a.phys, a.fps, coding, a.out);
     else if (cmd === 'overlay') { cmdOverlay(target, a.plan); line('end', 'complete'); }
-    else { process.stderr.write('usage: carplay_patch.js status|probe|revert|verify|plan|overlay [--target <file>] [--coding <shm>] [--panel high|mid] [--capture <fifo> | --sink <url>] [--res WxH|stock] [--safe WxH+X+Y|full] [--showui eta|noeta] [--start-page map|root] [--phys WxH, a size of PHYS] [--unproven] [--yes] [--force] [--drop-backup]\n'); process.exit(2); }
+    else { process.stderr.write('usage: carplay_patch.js status|probe|revert|verify|plan|overlay [--target <file>] [--coding <shm>] [--panel high|mid] [--capture <fifo> | --sink <url>] [--res WxH|stock] [--safe WxH+X+Y|full] [--showui eta|noeta] [--start-page map|root] [--phys WxH, a size of PHYS] [--fps 30] [--unproven] [--yes] [--force] [--drop-backup]\n'); process.exit(2); }
 }
 
 /* Whether target holds a change besides our edits, against its original
@@ -1031,8 +1073,9 @@ function foreignIn(target, pre) {
  * plan"): the full cluster page as the start page, so the phone draws its
  * own turn card; Cast's 200x88 mm, so the card is small; the ShowUI URL
  * without the arrival-time card; and the safe area at the very top of the
- * map, 504x380 at 286,0. */
-var HIGH_DEFAULTS = [['--start-page', 'root'], ['--phys', '200x88'], ['--showui', 'noeta'], ['--safe', '504x380+286+0']];
+ * map, 504x380 at 286,0 (SAFE_DEFAULT); and the cluster stream at 30
+ * pictures a second. */
+var HIGH_DEFAULTS = [['--start-page', 'root'], ['--phys', '200x88'], ['--showui', 'noeta'], ['--safe', '504x380+286+0'], ['--fps', '30']];
 
 /* The plan's arguments `args` with HIGH_DEFAULTS added on the high panel
  * where they do not name that option themselves, so an option given still
@@ -1055,6 +1098,6 @@ function defaultArgs(args) {
  * apply wrote, for the tests' fixtures. */
 module.exports = { trustedBackup: trustedBackup, SHIPPED: SHIPPED, parsePlan: parsePlan, overlay: overlay, againstPlan: againstPlan, planOf: planOf,
     foreignIn: foreignIn, edited: edited, classify: classify, resFor: resFor, sinkUrlFor: sinkUrlFor,
-    HIGH_DEFAULTS: HIGH_DEFAULTS, defaultArgs: defaultArgs };
+    HIGH_DEFAULTS: HIGH_DEFAULTS, SAFE_DEFAULT: SAFE_DEFAULT, defaultArgs: defaultArgs };
 
 if (require.main === module) main();

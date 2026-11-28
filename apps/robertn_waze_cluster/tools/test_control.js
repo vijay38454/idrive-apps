@@ -44,7 +44,7 @@
  */
 const assert = require('assert');
 const fs = require('fs');
-const { WazeClusterControl, SIZE, SAFE, ZOOM_STEP, HUD_SIZE_STEPS } = require('../src/waze_cluster_control.js');
+const { WazeClusterControl, SIZE, SAFE, START, SHOWUI, PHYS, FPS, ZOOM_STEP, HUD_SIZE_STEPS } = require('../src/waze_cluster_control.js');
 const { LogsControl } = require('../src/logs_control.js');
 const { FakeRender, FakePatch, FakeLogs, RENDER_PAGE, RENDER_FPS } = require('./fakes.js');
 
@@ -679,6 +679,36 @@ test('a patch with the cluster map URL without the arrival-time card prompts Car
         patch.announce('patched', 'high', null);
         await until('current with ' + m, () => c.patchStatus.mapurl === m && c.statusText() === 'Status: Patched' && !c.canEnable());
     }
+    c.close();
+});
+
+test('a patch on another start page, ShowUI URL, physical size or frame rate prompts CarPlay\'s Patch button, which writes today\'s', async (render, patch) => {
+    const c = control();
+    c.open();
+    await until('connected', () => c.connectedPatch() && c.connectedRender());
+    assert.deepStrictEqual([START, SHOWUI, PHYS, FPS], ['root', 'noeta', '200x88', 30]);
+    patch.res = SIZE;
+    patch.safe = SAFE;
+    patch.mapurl = 'eta';
+    const today = { start: START, showui: SHOWUI, phys: PHYS, fps: FPS };
+    Object.assign(patch, today);
+    patch.announce('patched', 'high', null);
+    await until('today\'s setup', () => c.patchStatus.fps === FPS && c.statusText() === 'Status: Patched' && !c.canEnable());
+    let n = 0;
+    for (const [k, v] of [['start', 'map'], ['showui', 'eta'], ['showui', 'stock'], ['phys', '138x61'], ['fps', 60]]) {
+        Object.assign(patch, today, { [k]: v });
+        patch.announce('patched', 'high', null);
+        await until('old ' + k + ' ' + v, () => c.patchStatus[k] === v && c.statusText() === 'Status: Update needed' && c.canEnable());
+        c.enableMap();
+        n++;
+        await until('applied ' + k, () => patch.count('apply') === n && !patch.busy);
+        assert.strictEqual(patch[k], today[k]);
+        await until('current after ' + k, () => c.statusText() === 'Status: Patched' && !c.canEnable());
+    }
+    /* A daemon or build that does not report them (null or absent) is taken as current. */
+    Object.assign(patch, { start: null, showui: null, phys: null, fps: null });
+    patch.announce('patched', 'high', null);
+    await until('not reported', () => c.patchStatus.fps === null && c.statusText() === 'Status: Patched' && !c.canEnable());
     c.close();
 });
 

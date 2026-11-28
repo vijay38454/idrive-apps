@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+CarPlay: a car patched with another start page, the arrival-time bar, an
+older physical size or the old frame rate shows `Update needed`; one press
+of CarPlay's Patch button writes today's setup. A car set by hand to
+another safe area or size shows it too. Requires the next waze-on-cluster.
+
 CarPlay: the phone's own turn card sits small at the very top of the
 cluster map, and the arrival-time bar is gone from the cluster. A car
 patched before shows `Update needed`; pressing CarPlay's Patch button

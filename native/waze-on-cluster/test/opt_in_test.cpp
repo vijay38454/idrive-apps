@@ -3,8 +3,9 @@
 /* Host test of the opt-in settings (opt_in.h): features_file's valid
  * opt-in values over the configuration's, any other line left out, a
  * missing file none; the shipped waze-on-cluster.conf loads, names the file
- * patchd writes, has the opt-in keys off and sets neither local_conf nor
- * target. */
+ * patchd writes, has hosted_vpp_scale off and always_packed on (the owner's
+ * "always_packed = 0" in features_file turns it off) and sets neither
+ * local_conf nor target. */
 #include <unistd.h>
 
 #include <cstdio>
@@ -77,7 +78,11 @@ int main()
     std::string err;
     ok("shipped: waze-on-cluster.conf reads", shipped.load("waze-on-cluster.conf", &err));
     ok("shipped: features_file is the file patchd writes", shipped.str("features_file") == "/var/opt/waze-on-cluster/features.conf");
-    ok("shipped: the opt-in keys off", shipped.str("hosted_vpp_scale") == "0" && shipped.str("always_packed") == "0");
+    ok("shipped: hosted_vpp_scale off, always_packed on", shipped.str("hosted_vpp_scale") == "0" && shipped.str("always_packed") == "1");
+    std::ofstream(feat) << "always_packed = 0\n";
+    load_features(&shipped, feat);
+    ok("shipped: always_packed = 0 in features_file turns it off", shipped.str("always_packed") == "0");
+    unlink(feat.c_str());
     ok("shipped: no local_conf, no target", !sets("waze-on-cluster.conf", "local_conf") && !sets("waze-on-cluster.conf", "target"));
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;

@@ -1322,7 +1322,7 @@ test('a patch of ours found in carplay\'s file is put back at the boot step at o
         const m = inmem.readRecord('carplay');
         /* planned as patchd plans the high panel: the cluster setup with it */
         assert.deepStrictEqual([m.enabled, m.needsPlan, m.args], [true, true, ['--panel', 'high', '--coding', CODING,
-            '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0']],
+            '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0', '--fps', '30']],
             what + ': a plan to make, for the watcher, with the high panel\'s cluster setup');
         assert(ro(), what + ': / read-only again');
     }
