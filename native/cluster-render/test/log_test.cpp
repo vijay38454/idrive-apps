@@ -8,14 +8,19 @@
  * rotation included; a file system that is read-only (open, rename) or full
  * (write, a short write) drops the line without a word and the next line
  * writes again; a path that cannot be opened is one warning and logging goes
- * on without the file. */
+ * on without the file. A warning, an error or an INCIDENT line is written by
+ * its caller before log() returns, after the lines queued before it; an
+ * info line by the writer thread. Lines past the 256 waiting are dropped
+ * and counted in a line of the file. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <climits>
+#include <mutex>
 
 #include <cstdio>
 #include <cstdlib>
@@ -110,6 +115,34 @@ static int test_rename(const char *from, const char *to)
         return -1;
     }
     return real_calls.rename_file(from, to);
+}
+
+/* Each write's thread and bytes; a write that waits while hold_writes is
+ * set (entered_hold says it is waiting). */
+static std::mutex writes_mu;
+static std::vector<std::pair<std::thread::id, std::string>> writes;
+static std::atomic<bool> hold_writes(false), entered_hold(false);
+static ssize_t record_write(int fd, const void *buf, size_t n)
+{
+    if (hold_writes) {
+        entered_hold = true;
+        while (hold_writes)
+            std::this_thread::yield();
+    }
+    {
+        std::lock_guard<std::mutex> lock(writes_mu);
+        writes.emplace_back(std::this_thread::get_id(), std::string(static_cast<const char *>(buf), n));
+    }
+    return real_calls.write_file(fd, buf, n);
+}
+/* Whether a write on this thread (or, mine false, another) held text. */
+static bool written_on(bool mine, const std::string &text)
+{
+    std::lock_guard<std::mutex> lock(writes_mu);
+    for (const auto &w : writes)
+        if ((w.first == std::this_thread::get_id()) == mine && w.second.find(text) != std::string::npos)
+            return true;
+    return false;
 }
 
 /* stderr into a file while the test logs, to see what the log file's
@@ -292,6 +325,48 @@ int main()
            open_fds() == fds && !fd_on(burst_path));
     cld::log_to_file("", 0, "", "");
     unlink(burst_path.c_str());
+
+    /* Warnings and errors written before log() returns, in order. */
+    const std::string now_path = std::string(dir) + "/now.log";
+    cld::log_file_calls = {real_calls.open_file, record_write, real_calls.rename_file};
+    ok("now log opens", cld::log_to_file(now_path, 65536, "log_test", "1.0"));
+    log_info("queued first");
+    log_warn("careful now");
+    const bool warn_here = written_on(true, "careful now"), queued_before = written_on(true, "queued first") ||
+                                                                            written_on(false, "queued first");
+    log_error("broken now");
+    const bool error_here = written_on(true, "broken now");
+    log_warn("INCIDENT target map lost: test");
+    const bool incident_here = written_on(true, "INCIDENT target map lost");
+    log_info("later");
+    cld::log_flush_file();
+    l = read_lines(now_path);
+    ok("a warning, an error and an INCIDENT line written on the caller's thread before log() returns",
+       warn_here && error_here && incident_here);
+    ok("after the info line queued before them, which the writer thread writes",
+       queued_before && l.size() == 6 && l[1].substr(26) == "queued first" && l[2].substr(26) == "careful now" &&
+           l[5].substr(26) == "later" && written_on(false, "later") && !written_on(true, "later"));
+
+    /* A queue full while the file is slow: the lines past 256 dropped and
+     * counted. */
+    hold_writes = true;
+    log_info("held");
+    while (!entered_hold)
+        std::this_thread::yield();
+    for (int i = 0; i < 256 + 7; i++)
+        log_info("full %d", i);
+    hold_writes = false;
+    cld::log_flush_file();
+    l = read_lines(now_path);
+    int counted = 0;
+    for (const std::string &x : l)
+        counted += x.size() > 26 && x.substr(24) == "W log file: 7 lines dropped, more than 256 were waiting";
+    ok("lines past the 256 waiting dropped, their count a line of the file",
+       l.size() == 6 + 1 + 256 + 1 && l[7].substr(26) == "full 0" && l[262].substr(26) == "full 255" && counted == 1 &&
+           l.back().find("7 lines dropped") != std::string::npos);
+    cld::log_to_file("", 0, "", "");
+    cld::log_file_calls = real_calls;
+    unlink(now_path.c_str());
 
     unlink(path.c_str());
     unlink(old.c_str());

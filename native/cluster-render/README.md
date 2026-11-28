@@ -199,7 +199,7 @@ within one budget (`src/governor.h`, `kit/upload_pacer.h`):
   back (put back after a lock, asked for in full, or shown again by the
   cluster). On a removal, the 30 s before it second by second: KB written,
   budget holds, offer-to-flush time and the deepest TCP send queue on the
-  head unit with its peer; once a minute, a summary of the same. In the car
+  head unit with its peer (read every 5 s); once a minute, a summary of the same. In the car
   logs none of these rose reliably before a removal, so none steers the
   cap.
 - Within the cap the top layers write first. A video frame whose exact

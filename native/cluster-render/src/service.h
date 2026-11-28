@@ -11,7 +11,7 @@
  *   5. each requested target's layers are staged and flushed once,
  *   6. changed states go to the clients, and to the status file when its
  *      text changed (looked at once a second); once a second the upload is
- *      sampled (link_trace.h) and the
+ *      sampled (link_trace.h; the TCP send queue every 5 s) and the
  *      remembered ceiling kept (ceiling_memory.h); once a minute the
  *      upload's summary and each shown target's layers' writes since its
  *      last such line, and whether it is rendered, go to the log. */
@@ -111,6 +111,8 @@ private:
     LinkTrace trace_;
     int64_t second_ms_ = -1;
     WriteStats written_;   /* every target's, at the last sample */
+    static const int64_t kTcpMs = 5000;
+    int64_t tcp_ms_ = -1;  /* when the TCP tables were last read; -1: never */
     void sample(int64_t now_ms);
 };
 

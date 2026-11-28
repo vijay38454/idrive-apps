@@ -131,7 +131,11 @@ bool write_batch(const std::string &path, size_t max_bytes, const std::vector<st
 
 /* Async writer for the log file (log_to_file): decouples flash I/O from
  * callers (including I/O threads) while keeping bounded memory and draining
- * cleanly before process exit. */
+ * cleanly before process exit. A warning or error (INCIDENT lines are
+ * warnings) is written by its caller before log() returns, after the lines
+ * queued before it, so a crash right after it still leaves it in the file.
+ * Lines dropped because the queue was full are counted, and the count is a
+ * line of the file where they would have been. */
 struct FileWriter {
     std::mutex mu;
     std::condition_variable cv;
@@ -142,6 +146,7 @@ struct FileWriter {
     std::string path;
     size_t max_bytes = 0;
     std::deque<std::string> queue;
+    size_t dropped_lines = 0;
     std::thread thread;
 
     ~FileWriter()
@@ -161,7 +166,25 @@ struct FileWriter {
         idle_cv.wait(lock, [this] { return queue.empty() && !busy; });
     }
 
-    void enqueue(char level, const char *text)
+    /* Under mu: the queue, then the count of lines dropped after it, into
+     * batch. */
+    void take(std::vector<std::string> *batch)
+    {
+        batch->clear();
+        while (!queue.empty()) {
+            batch->push_back(std::move(queue.front()));
+            queue.pop_front();
+        }
+        if (dropped_lines) {
+            char text[128];
+            std::snprintf(text, sizeof text, "log file: %zu lines dropped, more than %zu were waiting", dropped_lines,
+                          FILE_QUEUE_MAX);
+            batch->push_back(format_file_line('W', text));
+            dropped_lines = 0;
+        }
+    }
+
+    void enqueue(char level, const char *text, bool now)
     {
         {
             std::lock_guard<std::mutex> lock(mu);
@@ -169,12 +192,31 @@ struct FileWriter {
                 return;
         }
         std::string line = format_file_line(level, text);
+        if (now) {
+            /* Written here, one writer at a time: once the thread's batch is
+             * done, the lines queued before this one, then this one. */
+            std::unique_lock<std::mutex> lock(mu);
+            idle_cv.wait(lock, [this] { return !busy; });
+            if (!on || stopping)
+                return;
+            std::vector<std::string> batch;
+            take(&batch);
+            batch.push_back(std::move(line));
+            bool disable = false;
+            write_batch(path, max_bytes, batch, &disable);
+            if (disable)
+                on = false;
+            idle_cv.notify_all();
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(mu);
             if (!on || stopping)
                 return;
             if (queue.size() < FILE_QUEUE_MAX)
                 queue.push_back(std::move(line));
+            else
+                dropped_lines++;
         }
         cv.notify_one();
     }
@@ -190,6 +232,7 @@ struct FileWriter {
             max_bytes = new_max;
             on = !new_path.empty() && !stopping;
             queue.clear();
+            dropped_lines = 0;
             if (!on)
                 return false;
             cur_path = path;
@@ -219,25 +262,22 @@ struct FileWriter {
             size_t cur_max = 0;
             {
                 std::unique_lock<std::mutex> lock(mu);
-                cv.wait(lock, [this] { return stopping || !queue.empty(); });
-                if (queue.empty()) {
+                cv.wait(lock, [this] { return stopping || !queue.empty() || dropped_lines; });
+                if (queue.empty() && !dropped_lines) {
                     if (stopping)
                         break;
                     continue;
                 }
                 if (!on) {
                     queue.clear();
+                    dropped_lines = 0;
                     idle_cv.notify_all();
                     continue;
                 }
                 busy = true;
                 cur_path = path;
                 cur_max = max_bytes;
-                batch.clear();
-                while (!queue.empty()) {
-                    batch.push_back(std::move(queue.front()));
-                    queue.pop_front();
-                }
+                take(&batch);
             }
             bool disable = false;
             write_batch(cur_path, cur_max, batch, &disable);
@@ -248,8 +288,7 @@ struct FileWriter {
                     queue.clear();
                 }
                 busy = false;
-                if (queue.empty())
-                    idle_cv.notify_all();
+                idle_cv.notify_all();   /* a warning waits for busy to clear, a flush for the queue too */
             }
         }
     }
@@ -286,7 +325,7 @@ void log(char level, const char *fmt, ...)
             lines.pop_front();
         lines_total++;
     }
-    file_writer().enqueue(level, line);
+    file_writer().enqueue(level, line, level == 'W' || level == 'E' || std::strncmp(line, "INCIDENT", 8) == 0);
 }
 
 size_t log_file_cap(long kb)

@@ -29,7 +29,8 @@
  * last frame whole again to one that does not, to one that restarted and
  * after the service refuses the layer; a refused layer's still map answered
  * with one error; repeats waiting behind a whole frame sent as one, or not
- * at all once a newer frame is queued. The service's reads: a frame split
+ * at all once a newer frame is queued. The TCP send queue read every 5 s
+ * while writes go. The service's reads: a frame split
  * across reads, several messages in one, one of the largest length, and one
  * longer or empty disconnecting only its client. Scene files: refused on a
  * target that takes none, with a resource file's hash not its, from outside
@@ -67,6 +68,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -743,6 +745,69 @@ static bool has(const std::vector<std::string> &m, const std::string &s)
         if (x.find(s) != std::string::npos)
             return true;
     return false;
+}
+
+/* The TCP tables are read every 5 s while writes go, not every second:
+ * the seconds between show no send queue in the upload trace. */
+static void send_queue_every_5s()
+{
+    char tmpl[] = "/tmp/crs-tcp.XXXXXX";
+    const std::string dir = mkdtemp(tmpl) ? tmpl : "/tmp";
+    const std::string table = dir + "/tcp";
+    std::ofstream(table) << "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+                            "   1: 63C730A0:C001 61C730A0:7725 01 00042000:00000000 01:00000014 00000000  5000        0 2 1\n";
+    Rig r;
+    r.sc.tcp_tables = {table};
+    r.svc.reset();
+    r.start();
+    cr::Client a("waze", r.path);
+    r.clients = {&a};
+    r.pump(50);
+    cr::LayerOptions lo;
+    lo.target = "map";
+    const uint32_t map = a.video(lo, cr::VideoOptions());
+    for (int i = 0; i < 120; i++) {
+        const std::vector<uint8_t> f = atlas(1 + i * 3);
+        a.frame(map, f.data(), f.size(), (uint64_t)i + 1);
+        r.pump(100);
+    }
+    uint64_t seq = 0;
+    std::vector<std::string> lines;
+    cld::log_lines_since(&seq, &lines);
+    r.svc->slots().on_evidence(Evidence::Removal, "map: taken: fetch removed", r.now);
+    lines.clear();
+    cld::log_lines_since(&seq, &lines);
+    std::string trace;
+    for (const std::string &l : lines)
+        if (l.find("upload: the ") == 0)
+            trace = l;
+    auto values = [&](const std::string &name, const std::string &end) {
+        std::vector<std::string> v;
+        const size_t at = trace.find(name);
+        if (at == std::string::npos)
+            return v;
+        std::istringstream in(trace.substr(at + name.size(), trace.find(end, at) - at - name.size()));
+        std::string x;
+        while (in >> x)
+            v.push_back(x);
+        return v;
+    };
+    const std::vector<std::string> kb = values(" KB", ";"), queue = values("; send queue KB", " (");
+    int writing = 0, read = 0, last = -10;
+    bool apart = true;
+    for (size_t i = 0; i < queue.size() && i < kb.size(); i++) {
+        writing += kb[i] != "0";
+        if (queue[i] != "-") {
+            read++;
+            apart = apart && queue[i] == "264" && (int)i - last >= 5;
+            last = (int)i;
+        }
+    }
+    ok("the send queue read every 5 s while writes go, the seconds between not read",
+       kb.size() == queue.size() && writing >= 10 && read >= 2 && read <= 3 && apart);
+    r.svc.reset();
+    if (std::system(("rm -rf " + dir).c_str()) != 0)
+        std::printf("cleanup failed\n");
 }
 
 static void repeats()
@@ -4671,6 +4736,7 @@ int main()
     hud_yield_choice();
     display_drops();
     repeats();
+    send_queue_every_5s();
     fresh_frames();
     fresh_frames_give_way();
     hidden_host_across_targets();

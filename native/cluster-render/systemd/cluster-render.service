@@ -28,6 +28,9 @@ ExecStart=/var/opt/cluster-render/current/cluster-render -c /var/opt/cluster-ren
 # The head unit's slice for its standard services, where carplay and the
 # AVB stream handler run: level with the HMI, not ahead of it.
 Slice=standard.slice
+# No core dump for the crash handler: with a pipe core_pattern the kernel
+# skips the dump only at a limit of exactly 1, so a crash restarts in 5 s.
+LimitCORE=1
 Restart=on-failure
 # At boot RAMSES or DCSM may not be up yet; 5 s keeps the retries clear of
 # systemd's start limit (5 starts in 10 s), which would also stop the socket.

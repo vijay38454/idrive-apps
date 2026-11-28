@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+After a crash cluster-render restarts without first writing a large core
+dump (`LimitCORE=1`, as waze-on-cluster's services have), so the cluster map
+comes back sooner. Warnings, errors and INCIDENT lines reach the log file
+before the call returns, so a crash right after one still leaves it there;
+lines dropped when more than 256 wait for the file are counted in a line of
+their own. The TCP send queue is read every 5 s instead of every second
+while the map uploads, less work on the render thread.
+
 The guide hold also hides BMW's turn box in its top layout (0x01000314,
 shown while a warning disables slots 0x101/0x102): `guide_take_over` is
 now `0x01000310,0x01000314`, and 0x01000314 is no longer refused there.
