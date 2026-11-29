@@ -631,6 +631,7 @@ static void own_resend_not_counted()
         r.sc.ceiling.path = file;
         r.sc.targets[0].linger_ms = 0;
         r.start();
+        r.svc->slots().set_refresh_mode(RefreshMode::Republish);   /* the mode this car log came from */
         cr::Client a("waze", r.path);
         r.clients = {&a};
         r.pump(50);

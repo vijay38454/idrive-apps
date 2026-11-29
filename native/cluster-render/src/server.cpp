@@ -970,6 +970,23 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         send(c, cr::json_object({{"ev", cr::json_quote("status")}, {"text", cr::json_quote(status_text(now_ms))}}));
         return;
     }
+    if (op == "refresh_mode") {
+        /* What a client's resend does (slots.h RefreshMode), live; no mode: as it is */
+        const std::string name = str(j, "mode");
+        RefreshMode m = slots_->refresh_mode();
+        if (!name.empty() && !parse_refresh_mode(name, &m)) {
+            error(c, op, 0, "unknown mode " + name + " (full, newtex, remap, republish, off)");
+            return;
+        }
+        if (!name.empty() && m != slots_->refresh_mode()) {
+            log_info("client %llu (%s): refresh mode %s, was %s", (unsigned long long)c.id, c.app.c_str(),
+                     refresh_mode_name(m), refresh_mode_name(slots_->refresh_mode()));
+            slots_->set_refresh_mode(m);
+        }
+        send(c, cr::json_object({{"ev", cr::json_quote("refresh_mode")},
+                                 {"mode", cr::json_quote(refresh_mode_name(slots_->refresh_mode()))}}));
+        return;
+    }
     if (op == "asset") {
         op_asset(c, j);
         return;
@@ -2094,6 +2111,7 @@ std::string Server::format_status(int64_t now_ms, bool live) const
     s += line;
     if (ceiling_text)
         s += ceiling_text();
+    s += std::string("refresh mode: ") + refresh_mode_name(slots_->refresh_mode()) + "\n";
     if (!fps_requests_.empty())
         s += "others_fps: " + fps_requests_ + "\n";
     for (size_t t = 0; t < slots_->targets().size(); t++) {

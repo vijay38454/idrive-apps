@@ -497,6 +497,8 @@ void VideoLayer::drop_objects()
 {
     if (!g_)
         return;
+    if (retired_buf_)
+        g_->drop_buffer(retired_buf_);
     drop_quads();
     if (atlas_buf_) g_->drop_buffer(atlas_buf_);
     for (int k = 0; k < 2; k++)
@@ -521,6 +523,56 @@ void VideoLayer::detach(bool drop)
     drawn_ = false;
     refine_due_ms_ = -1;
     staged_ = Staged();
+    renew_ = false;
+    retired_buf_ = 0;
+    retire_ms_ = -1;
+}
+
+bool VideoLayer::refresh(bool new_buffer)
+{
+    if (!g_ || source_ || !have_)
+        return false;
+    /* The newest picture: a frame still waiting, or what the buffer was
+     * last written from (after a whole write front_ holds the one before). */
+    if (!front_pending_ && front_stale_)
+        front_ = shown_;
+    front_stale_ = false;
+    front_pending_ = true;
+    repeated_ = false;
+    buffer_stale_ = true;
+    renew_ = renew_ || new_buffer;
+    refreshes_++;
+    return true;
+}
+
+bool VideoLayer::point_at(int buf)
+{
+    if (p_.always_packed)
+        return bank_quads(buf);
+    bool ok = g_->texture(atlas_quad_, "u_image", buf);
+    for (int side = 0; side < 2; side++)
+        if (edge_quad_[0][side])
+            ok = g_->texture(edge_quad_[0][side], "u_image", buf) && ok;
+    return ok;
+}
+
+bool VideoLayer::renew_buffer()
+{
+    renew_ = false;
+    int &cur = p_.always_packed ? block_buf_[block_bank_] : atlas_buf_;
+    const int nb = p_.always_packed ? g_->buffer(TexFormat::RGBA8, crk::block_texels_w(p_.w),
+                                                 crk::block_texels_h(p_.h), Sampling::Nearest)
+                                    : g_->buffer(TexFormat::R8, p_.w, atlas_h_, Sampling::Bilinear);
+    if (!nb)
+        return false;
+    if (!point_at(nb)) {
+        point_at(cur);
+        g_->drop_buffer(nb);
+        return false;
+    }
+    staged_.old_buf = cur;
+    cur = nb;
+    return true;
 }
 
 void VideoLayer::show_blocks(bool on)
@@ -604,6 +656,10 @@ void VideoLayer::place()
 Stage VideoLayer::stage(int64_t now_ms)
 {
     staged_ = Staged();
+    if (g_ && retired_buf_ && now_ms >= retire_ms_) {
+        g_->drop_buffer(retired_buf_);
+        retired_buf_ = 0;
+    }
     if (!g_ || !drawn_)
         return Stage::Idle;
     /* On screen again: the frame from before waits for a newer one, unless
@@ -850,6 +906,8 @@ Stage VideoLayer::stage_exact(int64_t now_ms, bool fresh)
     staged_.raw = raw;
     staged_.rects = whole ? all : p.rects;
     bool written = true;
+    if (renew_ && whole)
+        renew_buffer();   /* refused: written whole into the same buffer */
     if (p_.always_packed) {
         /* the blocks that changed, the buffer whole when stale */
         staged_.packed = true;
@@ -919,6 +977,20 @@ void VideoLayer::committed(bool ok, int64_t now_ms)
     staged_ = Staged();
     const bool forced = forced_write_;
     forced_write_ = false;
+    if (s.old_buf) {
+        int &cur = p_.always_packed ? block_buf_[block_bank_] : atlas_buf_;
+        if (ok) {
+            if (retired_buf_)
+                g_->drop_buffer(retired_buf_);
+            retired_buf_ = s.old_buf;
+            retire_ms_ = now_ms + kRetireMs;
+        } else {
+            point_at(s.old_buf);
+            g_->drop_buffer(cur);
+            cur = s.old_buf;
+            renew_ = true;
+        }
+    }
     if (s.kind != Kind::None && ok) {
         /* After a forced write nothing is hidden until a write the budget
          * allowed has gone: it started from a positive allowance, so the

@@ -3953,6 +3953,91 @@ static void value_keys()
        g->made_by[1] == 2 * key_bytes(big) && g->made_by[2] == key_bytes(layer_keys));
 }
 
+/* A client's resend in each refresh mode (slots.h RefreshMode), the car's
+ * sequence: the always_packed map shown, the phone's stream changes (a new
+ * frame), then the resend. full, newtex and off: no unpublish (no new
+ * scene), no release, no new request; full writes the newest picture whole
+ * into the same buffer, newtex into a new one the quad draws in that flush,
+ * the old kept kRetireMs after it and dropped with the next flush; off
+ * writes nothing. republish: the scene
+ * published again, as before. */
+struct RefreshRun {
+    uint64_t scenes = 0, releases = 0, requests = 0, bytes = 0;
+    int bank_before = 0, bank_after = 0;
+    bool picture = false, old_kept = false, old_gone = false, asked = false;
+};
+
+static RefreshRun refresh_run(RefreshMode mode)
+{
+    RefreshRun out;
+    Rig r;
+    r.slots.set_refresh_mode(mode);
+    std::string err;
+    VideoParams vp;
+    vp.always_packed = true;
+    const uint32_t id = r.comp->add_video(1, r.map, params(Klass::Content, R(0, 0, W, H), true), vp, r.now, &err);
+    VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, id));
+    const std::vector<uint8_t> a = frame(1), b = frame(5);
+    vl->offer(a.data(), r.now);
+    r.step(10);
+    r.slots.on_shown(0x010004f0, r.now);
+    r.run(500);
+    vl->offer(b.data(), r.now);   /* the stream change */
+    r.run(500);
+    FakeGraph *g = r.g("map");
+    if (!g)
+        return out;
+    const uint64_t scenes = r.gpu.scenes, b0 = g->flushed_bytes;
+    const int releases = r.port.releases, requests = r.port.requests;
+    out.bank_before = g->shown.quads[video_view(g).block_quad].textures["u_image"];
+    out.asked = r.slots.resend(r.map);
+    r.run(200);
+    g = r.g("map");
+    out.scenes = r.gpu.scenes - scenes;
+    out.releases = r.port.releases - releases;
+    out.requests = r.port.requests - requests;
+    if (!g)
+        return out;
+    out.bytes = g->flushed_bytes - b0;
+    const VideoView v = video_view(g);
+    out.bank_after = v.block_quad ? g->shown.quads[v.block_quad].textures["u_image"] : 0;
+    out.picture = out.bank_after && g->shown.buffers[out.bank_after].px == packing(b);
+    out.old_kept = g->shown.buffers.count(out.bank_before) > 0;
+    r.run(VideoLayer::kRetireMs + 100);
+    vl->offer(a.data(), r.now);   /* the next flush takes the old buffer */
+    r.run(200);
+    out.old_gone = r.g("map") == g && !g->shown.buffers.count(out.bank_before);
+    return out;
+}
+
+static void refresh_full()
+{
+    const RefreshRun f = refresh_run(RefreshMode::Full);
+    ok("refresh full: no unpublish, no release, no request; the newest picture whole into the same buffer",
+       f.asked && f.scenes == 0 && f.releases == 0 && f.requests == 0 && f.bytes == crk::block_bytes(W, H) &&
+           f.bank_after == f.bank_before && f.picture);
+}
+
+static void refresh_newtex()
+{
+    const RefreshRun n = refresh_run(RefreshMode::NewTex);
+    ok("refresh newtex: no unpublish, no release, no request; the newest picture whole into a new buffer the quad "
+       "draws, the old one kept, then dropped",
+       n.asked && n.scenes == 0 && n.releases == 0 && n.requests == 0 && n.bytes == crk::block_bytes(W, H) &&
+           n.bank_after && n.bank_after != n.bank_before && n.picture && n.old_kept && n.old_gone);
+}
+
+static void refresh_republish_off()
+{
+    const RefreshRun d = refresh_run(RefreshMode::Republish);
+    ok("refresh republish: as before, the scene published again in place, no release, no request",
+       d.asked && d.scenes == 1 && d.releases == 0 && d.requests == 0 && d.picture);
+    const RefreshRun o = refresh_run(RefreshMode::Off);
+    ok("refresh off: nothing: no scene, no release, no request, nothing written",
+       o.asked && o.scenes == 0 && o.releases == 0 && o.requests == 0 && o.bytes == 0 &&
+           o.bank_after == o.bank_before && o.picture);
+}
+
 int main()
 {
     image_first_upload();
@@ -3977,6 +4062,9 @@ int main()
     warm_scene();
     warm_scene_charged();
     republish_keeps_content();
+    refresh_full();
+    refresh_newtex();
+    refresh_republish_off();
     effects();
     limits();
     layer_limits();

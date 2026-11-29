@@ -354,6 +354,32 @@ Each target's changes are flushed together once a tick, so the cluster never
 shows a half-written frame: a video or exclusive image left half written
 holds its target until its whole rewrite goes.
 
+### Refresh modes
+
+What a client's `resend` does (PROTOCOL.md), switched live with
+`cluster-render refresh-mode NAME` until the service restarts (the mode
+then starts as newtex); `cluster-render refresh-mode` and `cluster-render
+status` ("refresh mode: ...") print it. Only republish takes the scene
+from the display; none releases the slot or removes the fetch.
+
+| Mode | On a resend |
+|---|---|
+| `full` | every video layer of the target writes its newest picture whole again into the same buffer, in its next flush |
+| `newtex` (start) | the same, into a new buffer its quads point at in that flush; the old one dropped with the first flush 3 s later |
+| `remap` | the display asked to map the shown scene into its slot again, no unmap, no unfetch (iDrive 7; elsewhere nothing is done) |
+| `republish` | the scene unpublished and published again in place (before 0.8.18-main6) |
+| `off` | nothing |
+
+newtex starts because setData into the same buffer kept going during the
+car's freezes and changed nothing, and a map of content already mapped may
+only be answered E_DCSM_CONTENT_ALREADYMAPPED (CAR-ONLY); a new buffer is
+the most the renderer gets without a map request. Each resend logs
+`target map: refresh MODE (a client's resend): ...`, and 3 s later
+`target map: refresh MODE +3000 ms: renderer resource requests N (M
+resources); slot 0x100 rows changed: no|yes, now ...` ("not observable"
+while the renderer console is quiet). There is no automatic fallback to
+republish.
+
 ### Lifecycle
 
 - `cluster-render.socket` listens from boot; the first client starts the

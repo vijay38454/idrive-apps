@@ -105,6 +105,11 @@ public:
     void load(const TargetSpec &t) override;
     bool unmap(const TargetSpec &t) override;
     bool remap(const TargetSpec &t, int64_t now_ms) override;
+    /* A map of the shown (Mapped) content again, no unmap and no unfetch:
+     * its phase stays, so a refusal of it (ALREADYMAPPED, say) is logged
+     * only, and its map status is taken as any. Not the re-map of a kept
+     * scene (remap), which needs one unmapped. */
+    bool map_again(const TargetSpec &t, int64_t now_ms) override;
     bool confirmed(const TargetSpec &t) const override { return !pending_.count(t.scene_id); }
     void take_over(const TargetSpec &t, uint64_t content) override;
     void refresh_slots() override { wire_->slots(); }

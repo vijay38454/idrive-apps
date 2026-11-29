@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+A client's resend no longer takes the map off the cluster for a moment by
+default: the picture is written again in place, and the way it is done can
+be switched while the car runs (`cluster-render refresh-mode full | newtex
+| remap | republish | off`, shown in `cluster-render status`; newtex at
+start). Each resend is logged with the mode, and 3 s later whether the
+renderer asked for resources and whether the map slot's rows changed.
+
 The upload cap never goes below 5500 KB/s (`upload_floor_kb_per_s` is now
 5500, the same as `upload_kb_per_s`), and a lower ceiling remembered from
 earlier drives is no longer used: the file is removed at start. A shown map
