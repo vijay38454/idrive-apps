@@ -156,6 +156,10 @@ void MapFeeds::stream_changed(uint32_t changes, int64_t now_ms)
     if (reoffer_ms_ >= 0 && now_ms - reoffer_ms_ < kReofferEveryMs)
         return;
     reoffer_ms_ = now_ms;
+    if (cluster_->resend()) {
+        log_info("auto re-offer: after the phone's stream changed: the map sent whole again, in its slot");
+        return;
+    }
     reoffer_until_ms_ = now_ms + kReofferGapMs;
     log_info("auto re-offer: after the phone's stream changed");
     follow();

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+When the phone changes its video stream, the map is now sent whole again
+while it keeps its place on the cluster, so BMW's own map no longer comes
+in and blinks for several seconds; with a cluster-render that cannot do
+this, the cluster is switched off and on as before.
+
 The cluster map comes back by itself, after a blink of about half a
 second, when the phone changes its video stream (for example as a route
 starts); before, it could stay black until the cluster was switched off

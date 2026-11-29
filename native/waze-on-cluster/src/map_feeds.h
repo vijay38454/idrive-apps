@@ -75,7 +75,14 @@ public:
 
     /* Auto re-offer: changes, the producer's count of SPSs that differ from
      * the one before (VideoProducer::sps_changes). A new one while the
-     * cluster is on and its map shown does what the app's cluster off and on
+     * cluster is on and its map shown has the renderer send the map's scene
+     * whole to the display again while it stays in its slot (MapFeed::resend,
+     * cluster-render's resend: its renderer subscribes again and gets the
+     * scene whole, every layer written whole, as after the off and on, with
+     * no release). The off and on left the slot empty for about 400 ms, and
+     * on the car (29 Nov, after a head-unit restart) the stock HMI mapped its
+     * own map there: shown, ours parked behind it, 16 s of take-overs. With a
+     * renderer without resend it does what the app's cluster off and on
      * does, through the same follow(): the cluster's feed goes (its
      * connection closes, the renderer releases the map target) and is made
      * again kReofferGapMs later, the setting left on. The renderer holds a

@@ -948,6 +948,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"text", comp_->texts() ? "1" : "0"},
                                  {"scene_anim", comp_->sequences() ? "1" : "0"},
                                  {"over_order", "1"},
+                                 {"resend", offers_resend ? "1" : "0"},
 #ifdef __linux__
                                  {"shm_frames", "1"},
                                  {"bin_slot", "1"},
@@ -1020,6 +1021,18 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "slot") {
         op_slot(c, ref, l, j, now_ms);
+        return;
+    }
+    if (op == "resend") {
+        /* The layer's target's scene whole to the renderer again, in its slot */
+        if (!l) {
+            error(c, op, ref, "no such layer");
+        } else if (!slots_->resend(l->target())) {
+            error(c, op, ref, "its target is not shown");
+        } else {
+            log_info("client %llu (%s): resend of target %s", (unsigned long long)c.id, c.app.c_str(),
+                     slots_->targets()[l->target()].name.c_str());
+        }
         return;
     }
     auto va = c.assets.find(ref);

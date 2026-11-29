@@ -212,6 +212,10 @@ public:
      * cluster-render. */
     bool takes_frames() const { return layer_ && !disabled(); }
     bool connected() const { return client_.connected(); }
+    /* The renderer sends the map's target whole to the display again, the
+     * target kept in its slot (cluster-render's resend). False, nothing
+     * sent: no layer, not connected, or a renderer without resend. */
+    bool resend() { return layer_ && client_.connected() && client_.resend(layer_); }
     int fd() const { return client_.fd(); }
     int scale_fd() const { return worker_.done_fd(); }
     bool scaling_busy() const { return scaling_ && layer_ && !worker_.idle(); }

@@ -58,6 +58,7 @@ lacks.
 | `unhost` | `ref` or `into`, `target`: that host of `target` ends; to a service whose hello has `host_layers` 1 |
 | `drop` | `ref`: a layer, a scene, an asset no layer samples and no font is over (else refused: `asset in use`), a font no text layer draws from (else refused: `font in use`), a canvas nothing draws in or samples (else refused: `canvas in use`), or a value (its links undone) |
 | `repeat` | `ref` (a video layer): a frame whose atlas is the layer's last frame's, byte for byte, in place of that frame; to a service whose hello has `repeat` 1 |
+| `resend` | `ref` (a layer): its target, shown, goes whole to the display's renderer again without leaving its slot: its scene is unpublished and published again in place at the next tick, every layer written whole, and the renderer subscribes again; not shown (or a hold), refused with `its target is not shown`. A release and a new request would leave the slot empty for about 400 ms on the car, and the stock HMI maps its own content there in that time. To a service whose hello has `resend` 1 |
 | `shm` | `ref` (a video layer), `slots` (1-4), with a descriptor passed on the message (SCM_RIGHTS): the layer's [shared frame buffer](#shared-frames); answered by a `shm` event; to a service whose hello has `shm_frames` 1 |
 | `slot` | `ref`, `slot`: the frame in that slot of the layer's shared buffer is its next frame, as an `F` frame would be |
 | `status` | — (answered by a `status` event) |

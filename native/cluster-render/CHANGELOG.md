@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A client can ask for its shown map to be sent whole to the cluster again
+while it stays in its slot (the `resend` op, hello `resend 1`): the scene
+is published again in place, never released, so BMW's own map cannot take
+the slot in between.
+
 After a crash cluster-render restarts without first writing a large core
 dump (`LimitCORE=1`, as waze-on-cluster's services have), so the cluster map
 comes back sooner. Warnings, errors and INCIDENT lines reach the log file

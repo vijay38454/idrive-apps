@@ -609,6 +609,17 @@ public:
      * kept target released (Kept through a lock), every loaded one released
      * and loaded again on the ladder (Preload). */
     void drop_kept(const char *why, int64_t now_ms);
+    /* A client's resend (PROTOCOL.md): the shown target's scene goes whole
+     * to the display's renderer again without leaving its slot, at the next
+     * tick: unpublished and published again in place (republish), its
+     * renderer's subscription awaited as after a showing. A release and a
+     * new request would leave the slot empty for the release's confirmation
+     * and the fetch, about 400 ms on the car, and the stock HMI maps its own
+     * content there in that time (29 Nov, after a head-unit restart: its
+     * map shown, ours parked behind it and taken over six times, 16 s).
+     * False, nothing done: the target is not shown (requested, published,
+     * not kept or re-mapping), or it is a hold. */
+    bool resend(int target);
 
     void tick(int64_t now_ms);
 
@@ -710,6 +721,7 @@ private:
         bool first_show = false;     /* requested and not shown since: its showing is a mapping event */
         bool scene = false;          /* published */
         bool resend_due = false;     /* asked for again warm: its resend is charged when the display takes it */
+        bool resend_asked = false;   /* a client's resend, done at the next tick */
         int64_t scene_ms = 0;        /* when it was published */
         int fresh_retries = 0;       /* fetch failures since, asked again after kFreshRetryMs */
         bool fresh_retry = false;    /* the next request may go kFreshRetryMs after the last */
@@ -845,8 +857,9 @@ private:
     void take_down(int i, int64_t now_ms);
     void drop_scene(int i);
     /* A requested target's scene unpublished and published again, the
-     * target kept requested; refused, it waits on the ladder. */
-    void republish(int i, int64_t now_ms);
+     * target kept requested; refused, it waits on the ladder. why: the
+     * log's reason. */
+    void republish(int i, const char *why, int64_t now_ms);
     /* The last release of the target's scene id is confirmed by the display
      * and its renderer has unsubscribed, or neither is awaited any longer. */
     bool settled(int i, int64_t now_ms) const;

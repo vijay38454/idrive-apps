@@ -675,12 +675,23 @@ void SlotManager::drop_scene(int i)
     status_gen_++;
 }
 
-void SlotManager::republish(int i, int64_t now_ms)
+bool SlotManager::resend(int i)
+{
+    if (i < 0 || i >= (int)t_.size() || !specs_[i].follows.empty())
+        return false;
+    Target &t = t_[i];
+    if (!t.requested || !t.scene || t.kept || t.remap || t.status.state != TargetState::Shown)
+        return false;
+    t.resend_asked = true;
+    return true;
+}
+
+void SlotManager::republish(int i, const char *why, int64_t now_ms)
 {
     const TargetSpec &spec = specs_[i];
     Target &t = t_[i];
-    log_info("target %s: its scene file replaced: scene 0x%llx published again in place, the slot kept",
-             spec.name.c_str(), (unsigned long long)spec.scene_id);
+    log_info("target %s: %s: scene 0x%llx published again in place, the slot kept", spec.name.c_str(), why,
+             (unsigned long long)spec.scene_id);
     scenes_->unpublish(spec);
     subs_[spec.scene_id] = Subscribers();   /* its renderer subscribes again */
     t.scene_ms = now_ms;
@@ -1779,7 +1790,7 @@ void SlotManager::tick(int64_t now_ms)
             drop_scene(i);
         } else if (t.scene && scenes_->outdated(spec)) {
             if (t.requested) {
-                republish(i, now_ms);
+                republish(i, "its scene file replaced", now_ms);
             } else {
                 if (t.kept) {
                     take_down(i, now_ms);
@@ -1790,7 +1801,12 @@ void SlotManager::tick(int64_t now_ms)
                 }
                 drop_scene(i);
             }
+        } else if (t.resend_asked && up && t.requested && t.scene && !t.kept && !t.remap &&
+                   t.status.state == TargetState::Shown) {
+            /* A client's resend: in place, never out of the slot (resend()) */
+            republish(i, "a client asked for its scene whole again", now_ms);
         }
+        t.resend_asked = false;
         const TargetState s = t.status.state;
 
         if (!up) {

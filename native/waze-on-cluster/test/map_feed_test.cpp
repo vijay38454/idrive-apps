@@ -448,10 +448,103 @@ static void show_off()
                                                          feeds.status("decode").hud_state == "showing");
 }
 
-/* Auto re-offer (MapFeeds::stream_changed): the phone's stream changed (a new
- * SPS) while the map is shown: the cluster's feed goes and comes back as the
- * app's off and on, the setting left on, logged once; another change within
- * kReofferEveryMs does nothing; nothing while the cluster is off. */
+/* Auto re-offer (MapFeeds::stream_changed), the car's sequence (29 Nov,
+ * after a head-unit restart): the map shown, the stock HMI's map 0x1000300
+ * parked behind it in 0x100 (taken over), then the phone's stream changes
+ * (a new SPS). The renderer sends the map's scene whole again in place
+ * (resend): the feed stays, nothing is released or asked for, our map stays
+ * shown and the stock map parked at every step, the scene published again
+ * and drawn, logged once. The off and on (auto_reoffer) released it, and the
+ * KOMBI showed the parked stock map in the gap. Another change within
+ * kReofferEveryMs does nothing. */
+static void auto_reoffer_in_place()
+{
+    const std::vector<uint8_t> f1 = atlas(22);
+    const uint64_t kStock = 0x01000300, kMap = 0x010004f0;
+    Rig b(false, 6000, true, true, false);
+    b.feed.reset();
+    b.sc.targets[0].linger_ms = 0;   /* map_linger_ms, as cluster-render.conf ships it */
+    b.start();
+    b.port.stock_map(0x100, kStock);
+    b.port.stock_map(0x105, kBox);
+    FeedConfig fc;
+    fc.socket = b.path;
+    fc.video.level_bits = 0;
+    fc.guide_hold = true;
+    MapFeeds feeds(fc, true, false, 10);
+    feeds.set_stream(true, false, Picture::Shown);
+    std::vector<uint8_t> spare;
+    const auto map_status = [&](uint64_t content) -> int {
+        const crs::SlotInfo *r = b.port.row(0x100, content);
+        return r ? (int)r->map_status : -1;
+    };
+    /* every 5 ms: ours shown and the stock map parked, throughout */
+    bool held = true;
+    const auto pump = [&](int64_t ms) {
+        for (int64_t t = 0; t < ms; t += 5) {
+            b.now += 5;
+            if (t % 65 == 0 && feeds.wants_frames()) {
+                spare.assign(f1.begin(), f1.end());
+                spare[(size_t)(t / 65) % 1088] ^= 0x80;
+                feeds.offer(&spare, (uint64_t)b.now, b.now);
+            }
+            for (int round = 0; round < 400; round++) {
+                std::vector<pollfd> fds;
+                const size_t first = b.svc->poll_fds(&fds);
+                const int n = ::poll(fds.data(), fds.size(), 0);
+                b.port.tick(b.now);
+                b.svc->after_poll(fds, first, b.now);
+                const bool pending = feeds.cluster() && feeds.cluster()->wants_write();
+                feeds.poll(b.now);
+                if (round > 0 && n <= 0 && !pending)
+                    break;
+            }
+            held = held && map_status(kMap) == 1 && map_status(kStock) == 3;
+        }
+    };
+    uint64_t seq = 0;
+    std::vector<std::string> lines;
+    int reoffers = 0, republished = 0;
+    const auto count = [&]() {
+        lines.clear();
+        cld::log_lines_since(&seq, &lines);
+        reoffers = republished = 0;
+        for (const std::string &l : lines) {
+            reoffers += l.find("auto re-offer: after the phone's stream changed") != std::string::npos;
+            republished += l.find("target map: a client asked for its scene whole again: scene 0x10004f0 published "
+                                  "again in place, the slot kept") != std::string::npos;
+        }
+    };
+
+    pump(4000);
+    count();
+    ok("auto re-offer in place: the map shown first, the stock map parked behind it",
+       map_status(kMap) == 1 && map_status(kStock) == 3 && feeds.status("d").state == "showing");
+    const int requests = b.port.requests, releases = b.port.releases, scenes = b.gpu.scenes;
+    held = true;
+    feeds.stream_changed(1, b.now);
+    pump(2000);
+    count();
+    const crs::FakeGraph *after = b.gpu.graph("map");
+    ok("auto re-offer in place: a changed stream while shown: the feed kept, logged once",
+       feeds.cluster() && !feeds.reoffering() && feeds.status("d").cluster && reoffers == 1);
+    ok("auto re-offer in place: nothing released or asked for; ours shown and the stock map parked at every step",
+       b.port.releases == releases && b.port.requests == requests && held);
+    ok("auto re-offer in place: the map's scene published again in place, once, and drawn",
+       republished == 1 && b.gpu.scenes == scenes + 1 && after && !after->drawn().empty() &&
+           b.svc->slots().status(0).state == crs::TargetState::Shown && feeds.status("d").state == "showing");
+    feeds.stream_changed(2, b.now);
+    pump(1000);
+    count();
+    ok("auto re-offer in place: another change within 30 s: nothing",
+       reoffers == 0 && republished == 0 && b.gpu.scenes == scenes + 1 && map_status(kMap) == 1);
+}
+
+/* Auto re-offer (MapFeeds::stream_changed) with a renderer without resend
+ * (older): the phone's stream changed (a new SPS) while the map is shown:
+ * the cluster's feed goes and comes back as the app's off and on, the
+ * setting left on, logged once; another change within kReofferEveryMs does
+ * nothing; nothing while the cluster is off. */
 static void auto_reoffer()
 {
     const std::vector<uint8_t> f1 = atlas(21);
@@ -460,6 +553,7 @@ static void auto_reoffer()
     b.feed.reset();
     b.sc.targets[0].linger_ms = 0;   /* map_linger_ms, as cluster-render.conf ships it */
     b.start();
+    b.svc->server().offers_resend = false;   /* a renderer from before resend */
     b.port.stock_map(0x100, kStock);
     b.port.stock_map(0x105, kBox);
     FeedConfig fc;
@@ -1840,6 +1934,7 @@ int main()
 
     guide_hold();
     show_off();
+    auto_reoffer_in_place();
     auto_reoffer();
     only_what_is_needed();
     {   /* (its own scope: the names of the rest of main) */
