@@ -5520,9 +5520,123 @@ static void refresh_watch_line()
        asked && started && watched && parked && later && calls_are(""));
 }
 
+/* main8: BMW's navigation waking (SlotManager::kWakeQuietMs). The car's
+ * 18:36:00.328-02.949 sequence, offsets as logged: 0x1000300 fetch 1 -> 0
+ * twice in slot 0x100, then NAVI_JV (...0004) and NAVI_HG (...0003)
+ * connect to our client; one republish, at the 4 s cap, after both. */
+static void wake_republish()
+{
+    static const std::string kJv = "00000000-0000-0000-0000-000000000004", kHg = "00000000-0000-0000-0000-000000000003";
+    auto shown = [](Rig &r) {
+        r.m.want(0, true, true);
+        r.run(10);
+        r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);
+        r.m.on_shown(kMapScene, r.now);
+        r.rows(kMapSlot, 2, {{kHmiMap, 0}, {kMapScene, 1}});
+        r.run(100);
+        calls.clear();
+    };
+    auto publishes = []() {
+        int n = 0;
+        for (const std::string &c : calls)
+            n += c == "publish map";
+        return n;
+    };
+    /* The burst; returns when its last event came. */
+    auto burst = [](Rig &r) {
+        const int64_t t0 = r.now;
+        r.m.on_stock_fetch(kHmiMap, 1, r.now);
+        r.run(20);
+        r.m.on_stock_fetch(kHmiMap, 0, r.now);
+        r.run(t0 + 103 - r.now);
+        r.m.on_stock_fetch(kHmiMap, 1, r.now);
+        r.m.on_stock_fetch(kHmiMap, 0, r.now);
+        r.run(t0 + 2018 - r.now);
+        r.m.on_participant(kJv, r.now);
+        r.run(t0 + 2621 - r.now);
+        r.m.on_participant(kHg, r.now);
+        return t0;
+    };
+    uint64_t seq = 0;
+    std::vector<std::string> lines;
+    auto logged_has = [&](const std::string &what) {
+        lines.clear();
+        cld::log_lines_since(&seq, &lines);
+        for (const std::string &l : lines)
+            if (l.find(what) != std::string::npos)
+                return true;
+        return false;
+    };
+    {
+        Rig r;
+        shown(r);
+        const int64_t t0 = burst(r);
+        const int64_t last = r.now;
+        const int64_t wake = r.m.wake_in_ms(r.now);
+        /* The first event is the first fetch 1 -> 0, 20 ms after t0. */
+        ok("wake: the loop wakes for the pending republish, at the cap",
+           wake > 0 && wake == t0 + 20 + SlotManager::kWakeMaxMs - r.now);
+        int64_t at = -1;
+        for (int n = 0; n < 1000 && at < 0; n++) {
+            r.run(10);
+            if (publishes())
+                at = r.now;
+        }
+        const int at_fire = publishes();
+        r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);   /* the KOMBI subscribes again */
+        r.run(SlotManager::kRefreshWatchMs);
+        const bool line = logged_has("target map: refresh republish (BMW's navigation woke, the stock HMI's 0x1000300 "
+                                     "failed");
+        bool watched = false;
+        for (const std::string &l : lines)
+            watched = watched || l.find("target map: refresh republish +3000 ms") != std::string::npos;
+        ok("wake: the car's 18:36 burst republishes the map once, at the 4 s cap, after the last connect",
+           at_fire == 1 && publishes() == 1 && at > last && at >= t0 + SlotManager::kWakeMaxMs &&
+               at <= t0 + SlotManager::kWakeMaxMs + 30 && r.m.refresh_mode() == RefreshMode::NewTex && line);
+        ok("wake: the +3000 ms watch line follows", watched);
+        /* Still shown, a second burst within 30 s. */
+        r.run(5000);
+        calls.clear();
+        const bool again_shown = r.state(0) == TargetState::Shown;
+        burst(r);
+        r.run(6000);
+        ok("wake: a second burst within 30 s republishes nothing", again_shown && publishes() == 0 &&
+                                                                    logged_has("no republish (BMW's navigation woke"));
+    }
+    {
+        Rig r;   /* not shown: the target is not wanted */
+        r.m.on_participant(kJv, r.now);
+        r.rows(kMapSlot, 2, {{kHmiMap, 0}});
+        r.m.on_stock_fetch(kHmiMap, 1, r.now);
+        r.m.on_stock_fetch(kHmiMap, 0, r.now);
+        r.run(6000);
+        ok("wake: a connect while the map is not shown republishes nothing", publishes() == 0);
+    }
+    {
+        Rig r;
+        shown(r);
+        r.m.on_participant(kRenderer, r.now);   /* the KOMBI's renderer reconnecting */
+        r.run(6000);
+        ok("wake: the KOMBI's renderer reconnecting republishes nothing from this path", publishes() == 0 &&
+                                                                                         r.state(0) == TargetState::Shown);
+    }
+    {
+        Rig r;
+        shown(r);
+        logged_has("");
+        burst(r);
+        r.m.want(0, false, false);   /* the phone gone: woc releases the map during the wait */
+        r.run(6000);
+        ok("wake: the map released during the wait: no republish, the slot stays BMW's",
+           publishes() == 0 && logged_has("no republish (BMW's navigation woke") &&
+               r.state(0) != TargetState::Shown);
+    }
+}
+
 int main()
 {
     refresh_watch_line();
+    wake_republish();
     incident_lines();
     refcount_and_linger();
     timeout_and_ladder();

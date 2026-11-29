@@ -15,6 +15,13 @@
  *     00000000-0000-0000-0000-000000000001
  *   ResourceComponent::handleRequestResources(from 00000000-0000-0000-0000-000000000001): send locally
  *     available 4 resources: 0x166fdde1b42326269dd47178577c086f ... ;
+ *   SceneGraphComponent::newParticipantHasConnected: publishing scene to new particpant:
+ *     00000000-0000-0000-0000-000000000004 scene is: 16778480 mode: EScenePublicationMode_LocalAndRemote from: ...
+ *
+ * (the last once per published scene for each participant that connects to
+ * the client, ramses.Framework; RAMSES 19 has no API that tells a client of a
+ * participant, abi/include/ramses19; car, 2026-11-29 18:36:02.346: BMW's
+ * NAVI_JV, ...0004);
  *
  * each one line after "<unix time> [ Info  ] ramses.Client        | ", the
  * time, level and context wrapped in colour codes; the (un)subscription of a
@@ -74,11 +81,11 @@
 namespace crs {
 
 struct ConsoleEvent {
-    enum Kind { Subscribed, Unsubscribed, RendererGone, ResourceRequest };
+    enum Kind { Subscribed, Unsubscribed, RendererGone, ResourceRequest, ParticipantConnected };
     Kind kind = Subscribed;
     uint64_t scene = 0;      /* Subscribed, Unsubscribed */
     bool unknown = false;    /* the client did not know the scene */
-    std::string guid;        /* the renderer's; empty when the line names none */
+    std::string guid;        /* the renderer's (the participant's); empty when the line names none */
     unsigned resources = 0;  /* ResourceRequest */
     int64_t ms = 0;          /* when the line was read */
 };

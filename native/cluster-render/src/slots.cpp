@@ -785,16 +785,20 @@ void SlotManager::refresh_by(int i, int64_t now_ms)
 
 void SlotManager::refresh(int i, const char *why, int64_t now_ms)
 {
+    refresh_in(i, why, refresh_mode_, false, now_ms);
+}
+
+void SlotManager::refresh_in(int i, const char *why, RefreshMode m, bool wake, int64_t now_ms)
+{
     const TargetSpec &spec = specs_[i];
     Target &t = t_[i];
     if (t.refresh_ms >= 0)
         refresh_watch(i, now_ms, true);
-    const RefreshMode m = refresh_mode_;
     std::string what;
     if (m == RefreshMode::Off) {
         what = "nothing done (refresh-mode off)";
     } else if (m == RefreshMode::Republish) {
-        republish(i, "a client asked for its scene whole again", now_ms);
+        republish(i, wake ? why : "a client asked for its scene whole again", now_ms);
         what = "its scene unpublished and published again in place";
     } else if (m == RefreshMode::Remap) {
         what = port_->map_again(spec, now_ms) ? "map asked again, the fetch kept, no unmap"
@@ -813,6 +817,77 @@ void SlotManager::refresh(int i, const char *why, int64_t now_ms)
     t.refresh_requests = t.refresh_resources = 0;
     t.refresh_rows_changed = false;
     t.refresh_rows = rows_text(spec.slot);
+}
+
+void SlotManager::on_participant(const std::string &guid, int64_t now_ms)
+{
+    if (renderers_.count(guid))
+        return;   /* a renderer of ours reconnecting: the existing paths */
+    for (size_t i = 0; i < specs_.size(); i++)
+        wake_event((int)i, "RAMSES participant " + guid + " connected", now_ms);
+}
+
+void SlotManager::on_stock_fetch(uint64_t content, uint32_t status, int64_t now_ms)
+{
+    uint32_t &last = stock_fetch_[content];
+    const bool failed = last == 1 && status == 0;   /* E_FETCH_STATUS_FETCHING -> FAILED */
+    last = status;
+    if (!failed || by_scene(content) >= 0)
+        return;
+    for (size_t i = 0; i < specs_.size(); i++) {
+        auto rows = slots_.find(specs_[i].slot);
+        if (rows == slots_.end())
+            continue;
+        for (const SlotInfo &r : rows->second)
+            if (r.content == content) {
+                char b[96];
+                std::snprintf(b, sizeof b, "the stock HMI's 0x%llx failed to fetch in slot 0x%llx",
+                              (unsigned long long)content, (unsigned long long)specs_[i].slot);
+                wake_event((int)i, b, now_ms);
+                break;
+            }
+    }
+}
+
+void SlotManager::wake_event(int i, const std::string &why, int64_t now_ms)
+{
+    Target &t = t_[i];
+    if (!specs_[i].take_over_stock || !refreshable(i) || !t.wanted)
+        return;
+    if (t.wake_first_ms < 0) {
+        t.wake_first_ms = now_ms;
+        t.wake_why = why;
+        log_info("target %s: BMW's navigation woke (%s): republishing once it is quiet %lld ms, %lld ms at most",
+                 specs_[i].name.c_str(), why.c_str(), (long long)kWakeQuietMs, (long long)kWakeMaxMs);
+    }
+    t.wake_last_ms = now_ms;
+}
+
+void SlotManager::wake_by(int i, int64_t now_ms)
+{
+    Target &t = t_[i];
+    if (t.wake_first_ms < 0)
+        return;
+    const TargetSpec &spec = specs_[i];
+    if (!refreshable(i) || !t.wanted) {
+        log_info("target %s: no republish (BMW's navigation woke, %s): our map is %s, the slot stays BMW's",
+                 spec.name.c_str(), t.wake_why.c_str(),
+                 !t.wanted ? "no longer wanted (its client stopped or released it)"
+                           : (std::string("not shown (") + target_state_name(t.status.state) + ")").c_str());
+        t.wake_first_ms = t.wake_last_ms = -1;
+        return;
+    }
+    if (now_ms - t.wake_last_ms < kWakeQuietMs && now_ms - t.wake_first_ms < kWakeMaxMs)
+        return;
+    const std::string why = "BMW's navigation woke, " + t.wake_why;
+    if (t.wake_done_ms >= 0 && now_ms - t.wake_done_ms < kWakeGapMs)
+        log_info("target %s: no republish (%s): the last one %lld ms ago", spec.name.c_str(), why.c_str(),
+                 (long long)(now_ms - t.wake_done_ms));
+    else {
+        t.wake_done_ms = now_ms;
+        refresh_in(i, why.c_str(), RefreshMode::Republish, true, now_ms);
+    }
+    t.wake_first_ms = t.wake_last_ms = -1;
 }
 
 void SlotManager::refresh_watch(int i, int64_t now_ms, bool early)
@@ -1949,6 +2024,7 @@ void SlotManager::tick(int64_t now_ms)
         }
         t.resend_asked = false;
         refresh_by(i, now_ms);
+        wake_by(i, now_ms);
         refresh_watch(i, now_ms);
         const TargetState s = t.status.state;
 
@@ -2193,6 +2269,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
             at(t.refresh_ms + kRefreshWatchMs);
         if (t.box_later_ms >= 0)
             at(t.box_later_ms);
+        if (t.wake_first_ms >= 0)
+            at(std::min(t.wake_last_ms + kWakeQuietMs, t.wake_first_ms + kWakeMaxMs));
         if (t.kept) {
             at(t.kept_ms + kKeepMs);
             at(t.last_request_ms + kMinRequestGapMs);
@@ -2396,6 +2474,8 @@ void SlotManager::on_subscription(uint64_t scene, bool subscribed, bool unknown,
         return;
     }
     Subscribers &subs = subs_[scene];
+    if (subscribed)
+        renderers_.insert(who);
     if (subscribed) {
         Subscriber &sub = subs[who];
         sub.since_ms = now_ms;

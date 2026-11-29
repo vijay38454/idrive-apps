@@ -24,6 +24,7 @@ const char kUnsubscription[] = "received scene unsubscription for ";
 const char kDisconnected[] = "unsubscribing all scenes for ";
 const char kRequest[] = "ResourceComponent::handleRequestResources(from ";
 const char kAvailable[] = "send locally available ";
+const char kConnected[] = "newParticipantHasConnected: publishing scene to new ";
 
 bool hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 bool alnum(char c) { return hex_digit(c) || (c >= 'g' && c <= 'z') || (c >= 'G' && c <= 'Z') || c == '_'; }
@@ -196,6 +197,15 @@ bool parse_console_line(const std::string &line, ConsoleEvent *e)
         e->kind = ConsoleEvent::ResourceRequest;
         e->resources = (unsigned)n;
         return true;
+    }
+    if ((p = line.find(kConnected)) != std::string::npos) {
+        /* "... new particpant: <guid> scene is: ..." (sic) */
+        p += sizeof kConnected - 1;
+        while (p < line.size() && line[p] != ' ' && line[p] != ':')
+            p++;
+        e->kind = ConsoleEvent::ParticipantConnected;
+        e->guid = token(line, line.compare(p, 1, ":") == 0 ? p + 1 : p);
+        return !e->guid.empty();
     }
     return false;
 }

@@ -44,6 +44,7 @@ void renderer_events(RamsesConsole *console, SlotManager *slots)
             break;
         case ConsoleEvent::RendererGone: slots->on_renderer_gone(e.guid, e.ms); break;
         case ConsoleEvent::ResourceRequest: slots->on_resource_request(e.guid, e.resources, e.ms); break;
+        case ConsoleEvent::ParticipantConnected: slots->on_participant(e.guid, e.ms); break;
         }
     }
 }

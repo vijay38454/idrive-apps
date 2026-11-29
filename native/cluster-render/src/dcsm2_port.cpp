@@ -326,8 +326,12 @@ void Dcsm2Port::on_fetch_status(uint64_t scene, uint32_t status, int64_t now_ms)
             unfetched_.erase(un);   /* a later fetch: any earlier REMOVED has come */
     }
     auto it = contents_.find(scene);
-    if (it == contents_.end())
+    if (it == contents_.end()) {
+        /* Not ours: the stock HMI's (SlotManager::on_stock_fetch). */
+        if (manager_)
+            manager_->on_stock_fetch(scene, status, now_ms);
         return;
+    }
     Content &c = it->second;
     switch (status) {
     case dcsm::E_FETCH_STATUS_FETCHING:

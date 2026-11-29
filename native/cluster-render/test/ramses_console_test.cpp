@@ -91,6 +91,12 @@ int main()
              "00000000-0000-0000-0000-000000000002\n",
              &e) &&
            e.kind == ConsoleEvent::RendererGone && e.guid == "00000000-0000-0000-0000-000000000002");
+    ok("a participant connected (car, 2026-11-29 18:36:02.346: BMW's NAVI_JV)",
+       parse("1795977362.346 [ Info  ] ramses.Framework      | SceneGraphComponent::newParticipantHasConnected: "
+             "publishing scene to new particpant: 00000000-0000-0000-0000-000000000004 scene is: 16778489 mode: "
+             "EScenePublicationMode_LocalAndRemote from: BBCAC329-6C4D-4013-490A-E4A31CAA79C2",
+             &e) &&
+           e.kind == ConsoleEvent::ParticipantConnected && e.guid == "00000000-0000-0000-0000-000000000004");
     const std::string req =
         line(kPrefix, "ResourceComponent::handleRequestResources(from 00000000-0000-0000-0000-000000000001): send "
                       "locally available 4 resources: 0x166fdde1b42326269dd47178577c086f "

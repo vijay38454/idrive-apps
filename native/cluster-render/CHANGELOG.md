@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+When BMW's own navigation wakes while our map is shown (the first Apple or
+Google route change after a head-unit start: its map fails to fetch, its
+navigation joins our RAMSES client), our map is published again once it is
+quiet, 4 s after the first sign at most, at most once in 30 s, logged with
+what set it off: until then the KOMBI kept our map and drew nothing. Not
+when our map is no longer shown or wanted (the phone gone: BMW's map stays).
+
 The refresh also runs when BMW's turn box comes up while our map is shown
 (at once and 1.5 s later), and when BMW's map goes behind ours, each at most
 once in 5 s and logged with what set it off: the first Apple or Google route
