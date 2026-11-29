@@ -21,7 +21,8 @@
  *
  * Threads. The AVB bridge's callback and the UDP reader only copy each
  * datagram into a bounded queue (packet_queue.h, kQueuePackets or
- * kQueueBytes, about 4 s of the stream) and return; one decode thread
+ * kQueueBytes; 1024 datagrams, six times the most seen waiting on the car,
+ * 165) and return; one decode thread
  * depacketises and decodes them in order. Every thread runs at the
  * process's own priority. The FIFO reader, a byte stream whose writer waits while the pipe is full,
  * decodes on its own thread.
@@ -113,7 +114,10 @@ struct VideoConfig {
 
 class VideoProducer {
 public:
-    static const size_t kQueuePackets = 4096;
+    /* Every slot ends up keeping a datagram's buffer (the ring cycles
+     * through them all), so the count bounds the memory held for good:
+     * 1024 x 1400 B, about 1.4 MB (4096 held 5.6 MB). */
+    static const size_t kQueuePackets = 1024;
     static const size_t kQueueBytes = 6 << 20;
     /* Flush an open unmarked RTP VCL access unit after this many ms of packet
      * idle instead of waiting for the next frame's timestamp. */

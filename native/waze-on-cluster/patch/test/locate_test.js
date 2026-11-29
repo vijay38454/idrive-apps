@@ -409,10 +409,10 @@ try {
         var pp = fs.readFileSync(o, 'utf8'), d = lines(pe).map(function (l, i) { return l === lines(pp)[i] ? null : lines(pp)[i]; }).filter(Boolean);
         ok('plan --phys ' + c[0] + ': eta\'s plan but res-mm, holding ' + c[0] + ' mm', x.code === 0 && d.length === 1 && lines(pe).length === lines(pp).length &&
             d[0] === mmLine.split(' ').slice(0, 4).concat([c[1]]).join(' ') && mmLine.split(' ')[3] === orig.toString('hex', at.mm, at.mm + 8) &&
-            sumOf(x).writes.res === '1088x480/' + c[0] + '/504x432+286+8' && fs.readFileSync(tgt).equals(orig), json(d));
+            sumOf(x).writes.res === '1088x480/' + c[0] + '/504x380+286+0' && fs.readFileSync(tgt).equals(orig), json(d));
         x = run(['overlay', '--target', tgt, '--plan', o]);
         ok('plan --phys ' + c[0] + ': its overlay reads res PATCHED at ' + c[0] + ' mm', /^overlay:\s+ok$/m.test(x.out) &&
-            new RegExp('^res:\\s+PATCHED \\(IC_HIGH advertises 1088x480 at ' + c[0] + 'mm, safe 504x432 at 286,8\\)$', 'm').test(x.out), x.out);
+            new RegExp('^res:\\s+PATCHED \\(IC_HIGH advertises 1088x480 at ' + c[0] + 'mm, safe 504x380 at 286,0\\)$', 'm').test(x.out), x.out);
     });
     ['181x88', '146x65', '140x60', '138x61', ''].forEach(function (v) {
         var x = run(['plan', '--target', tgt, '--panel', 'high', '--unproven', '--phys'].concat(v ? [v] : [], ['--out', rootOut + '.3']));
@@ -438,22 +438,90 @@ try {
      * it is. Planned, it is eta's plan but the start page, the ShowUI URL
      * and the geometry, and reads back as asked. */
     var base = ['--panel', 'high', '--coding', '/dev/shm/rawcodingdata'];
-    var dflt = base.concat(['--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0']);
+    var dflt = base.concat(['--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0', '--fps', '30']);
     ok('defaultArgs on the high panel: exactly the cluster setup', json(cpp.defaultArgs(base)) === json(dflt) && json(cpp.defaultArgs(dflt)) === json(dflt), json(cpp.defaultArgs(base)));
     ok('defaultArgs: an option given wins', json(cpp.defaultArgs(base.concat(['--showui', 'eta', '--safe', 'full']))) ===
-        json(base.concat(['--showui', 'eta', '--safe', 'full', '--start-page', 'root', '--phys', '200x88'])), json(cpp.defaultArgs(base.concat(['--showui', 'eta']))));
+        json(base.concat(['--showui', 'eta', '--safe', 'full', '--start-page', 'root', '--phys', '200x88', '--fps', '30'])), json(cpp.defaultArgs(base.concat(['--showui', 'eta']))));
     ok('defaultArgs: --res stock takes no size or safe area; another --res no safe area', json(cpp.defaultArgs(base.concat(['--res', 'stock']))) ===
-        json(base.concat(['--res', 'stock', '--start-page', 'root', '--showui', 'noeta'])) &&
-        json(cpp.defaultArgs(base.concat(['--res', '1280x560']))) === json(base.concat(['--res', '1280x560', '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta'])));
+        json(base.concat(['--res', 'stock', '--start-page', 'root', '--showui', 'noeta', '--fps', '30'])) &&
+        json(cpp.defaultArgs(base.concat(['--res', '1280x560']))) === json(base.concat(['--res', '1280x560', '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--fps', '30'])));
+    /* The one safe box: the one HIGH_DEFAULTS writes, SAFE_DEFAULT (what a
+     * plan without --safe writes) and the app's SAFE, which it reads as
+     * current, are the same. */
+    (function () {
+        var hs = cpp.HIGH_DEFAULTS.filter(function (d) { return d[0] === '--safe'; })[0][1], sd = cpp.SAFE_DEFAULT;
+        var app = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'apps', 'robertn_waze_cluster', 'src', 'waze_cluster_control.js'), 'utf8');
+        var as = (/^const SAFE = '([^']*)';$/m.exec(app) || [])[1];
+        ok('the safe box: HIGH_DEFAULTS\', SAFE_DEFAULT and the app\'s SAFE are one, 504x380+286+0', hs === '504x380+286+0' &&
+            sd.w + 'x' + sd.h + '+' + sd.x + '+' + sd.y === hs && as === hs, json([hs, sd, as]));
+    })();
     ok('defaultArgs: the mid panel kept as it is', json(cpp.defaultArgs(['--panel', 'mid', '--coding', 'x', '--capture', '/f'])) === json(['--panel', 'mid', '--coding', 'x', '--capture', '/f']));
     (function () {
         var o = path.join(dir, 'default.plan'), x = run(['plan', '--target', tgt].concat(cpp.defaultArgs(['--panel', 'high']), ['--unproven', '--out', o]));
         var pd = x.code === 0 ? fs.readFileSync(o, 'utf8') : '', img = x.code === 0 ? cpp.overlay(orig, pd).buf : orig, c = cpp.classify(img);
         ok('the default arguments planned: eta\'s plan but the start page, the ShowUI URL and the geometry; read back as asked', x.code === 0 &&
-            json(differing(pe, pd)) === json(['res-mm', 'res-safe2', 'mapurl-1', 'showui-1']) &&
+            json(differing(pe, pd)) === json(['res-mm', 'mapurl-1', 'showui-1']) &&
             sumOf(x).writes.res === '1088x480/200x88/504x380+286+0' && sumOf(x).writes.start === 'root' && sumOf(x).writes.showui === 'noeta' &&
             c.mapurl.page === 'root' && c.showui.state === 'noeta' && c.res.state === 'patched' &&
             json([c.res.res.mmw, c.res.res.mmh, c.res.res.safew, c.res.res.safeh, c.res.res.safex, c.res.res.safey]) === json([200, 88, 504, 380, 286, 0]), x.out + json(differing(pe, pd)));
+    })();
+    /* The cluster display's frame rate (--fps 30, a default on the high
+     * panel). The locator finds the one getter call in the cluster display
+     * builder, and refuses two, a constant other than 60 or a getter that
+     * calls out. A build without the site plans as before, --fps or not.
+     * With the site: without --fps no fps region (the plan of the edits
+     * before the option); with it that plan plus one edit line, at the
+     * cluster display's call site alone (the constant the main display
+     * reads unchanged); another value refused. */
+    (function () {
+        var F = Object.assign({ fps: true }, SHIFTED), fb = synthetic.build(F), fat = fb.at, fl = locator.locate(fb.buf);
+        ok('frame rate: the one getter call in the cluster display builder, stock', fl.ok && fl.fps.ok && fl.fps.at === fat.fps && fl.fps.getter === fat.fpsGetter &&
+            fl.fps.konst === fat.fpsConst && fl.fps.value === 60 && fl.fps.is === 'stock' && fl.fps.len === 7, json(fl.fps));
+        var pb = Buffer.from(fb.buf); locator.FPS_FORMS['30'].copy(pb, fat.fps);
+        var plo = locator.locate(pb);
+        ok('frame rate: the edited site reads as 30', plo.ok && plo.fps.ok && plo.fps.at === fat.fps && plo.fps.is === '30', json(plo.fps));
+        [[{ fpsTwice: true }, /2 sites/], [{ fpsValue: 30 }, /constant reads 30, not 60/], [{ fpsGetterCalls: true }, /0 sites/]].forEach(function (c) {
+            var x = locator.locate(synthetic.build(Object.assign({}, F, c[0])).buf);
+            ok('frame rate refused: ' + json(c[0]), x.ok && !x.fps.ok && c[1].test(x.fps.reason), json(x.fps));
+        });
+        var pc = Buffer.from(fb.buf); pc[fat.fps + 5] = 0x8b; pc[fat.fps + 6] = 0x08;
+        ok('frame rate refused: the read after the call changed', !locator.locate(pc).fps.ok, json(locator.locate(pc).fps));
+        ok('frame rate: a build without the site: absent', !locator.locate(orig).fps.ok && cpp.classify(orig).fps.state === 'absent', json(locator.locate(orig).fps));
+        var x = run(['plan', '--target', tgt, '--panel', 'high', '--unproven', '--fps', '30', '--out', rootOut + '.4']);
+        ok('plan --fps 30 where the build has no site: the plan without it, no fps written', x.code === 0 && fs.readFileSync(rootOut + '.4', 'utf8') === pe &&
+            sumOf(x).writes.fps === undefined, x.out);
+
+        var ft = path.join(dir, 'carplay-fps'), fo = path.join(dir, 'fps.plan');
+        fs.writeFileSync(ft, fb.buf, { mode: 0o755 });
+        function plan(extra) { var y = run(['plan', '--target', ft, '--panel', 'high', '--unproven'].concat(extra, ['--out', fo])); return { r: y, t: y.code === 0 ? fs.readFileSync(fo, 'utf8') : '' }; }
+        var off = plan([]), on = plan(['--fps', '30']);
+        var names = function (t) { return lines(t).filter(function (l) { return l.indexOf('edit ') === 0; }).map(function (l) { return l.split(' ')[1]; }); };
+        ok('plan without --fps: the regions of the plan before the option, no fps', off.r.code === 0 && json(names(off.t)) === json(names(pe)) && sumOf(off.r).writes.fps === undefined, off.r.out);
+        var n = +lines(off.t).filter(function (l) { return /^end /.test(l); })[0].split(' ')[1];
+        var want = off.t.replace(/^end \d+\n/m, 'edit fps ' + (SHIFTED.codeVa + fat.fps).toString(16) + ' ' + fb.buf.toString('hex', fat.fps, fat.fps + 7) + ' b81e0000006690\nend ' + (n + 1) + '\n');
+        ok('plan --fps 30: the plan without it plus one edit, the site to mov eax,30', on.r.code === 0 && on.t === want && sumOf(on.r).writes.fps === '30' &&
+            sumOf(on.r).edits.indexOf('fps') >= 0 && fs.readFileSync(ft).equals(fb.buf), on.t + '\n' + want);
+        /* The centre screen's rate: the plan --fps 30 differs from the one
+         * without it at the cluster display's call site alone; the 60 the
+         * main display's builder reads stays. */
+        var ion = cpp.overlay(fb.buf, on.t).buf, ioff = cpp.overlay(fb.buf, off.t).buf, diff = [];
+        for (var q = 0; q < ion.length; q++) if (ion[q] !== ioff[q]) diff.push(q);
+        ok('plan --fps 30: only the cluster display\'s call site changes; the main display\'s constant stays 60', diff.length > 0 &&
+            diff[0] >= fat.fps && diff[diff.length - 1] < fat.fps + 7 && ion.readUInt32LE(fat.fpsConst) === 60 && ioff.equals(cpp.overlay(fb.buf, off.t).buf), json(diff));
+        fs.writeFileSync(fo, on.t);
+        x = run(['overlay', '--target', ft, '--plan', fo]);
+        ok('plan --fps 30: its overlay reads fps PATCHED', /^overlay:\s+ok$/m.test(x.out) && /^fps:\s+PATCHED \(the cluster display advertises maxFPS 30, not 60\)$/m.test(x.out) &&
+            /^edits:.* fps$/m.test(x.out), x.out);
+        fs.writeFileSync(fo, off.t);
+        x = run(['overlay', '--target', ft, '--plan', fo]);
+        ok('plan without --fps: its overlay reads fps ORIGINAL', /^overlay:\s+ok$/m.test(x.out) && /^fps:\s+ORIGINAL \(the cluster display advertises maxFPS 60\)$/m.test(x.out), x.out);
+        ['25', '60', ''].forEach(function (v) {
+            var y = run(['plan', '--target', ft, '--panel', 'high', '--unproven', '--fps'].concat(v ? [v] : [], ['--out', fo + '.2']));
+            ok('plan --fps ' + (v || '(no value)') + ': refused, no plan written', y.code !== 0 && /--fps must be 30/.test(y.out) && !fs.existsSync(fo + '.2'), y.out);
+        });
+        var pf = Buffer.from(fb.buf); locator.FPS_FORMS['30'].copy(pf, fat.fps); fs.writeFileSync(ft, pf);
+        x = run(['plan', '--target', ft, '--panel', 'high', '--unproven', '--fps', '30', '--out', fo + '.3']);
+        ok('plan on a build with the frame rate already edited on disk: refused (not pristine)', x.code !== 0 && /fps edited/.test(x.out) && !fs.existsSync(fo + '.3'), x.out);
     })();
 
     r = run(['apply', '--target', tgt, '--panel', 'high', '--sink', 'udp://127.0.0.1:20557?mime_type=video/H264', '--unproven', '--yes']);
@@ -756,6 +824,8 @@ if (fs.existsSync(SRC)) {
         loc.showui.callLen === 11 && loc.showui.url === 0x2908b8 && loc.showui.getter === 0x1fe5e0 && loc.showui.requestStream === 0x181810 &&
         loc.showui.callStock === 'e851cd07004c89e7488b30' && loc.showui.callBytes === '4c89e7488d3524f0100090' &&
         showIs(loc.showui) === 'stock/stock', json(loc.showui));
+    ok('reference build: the documented frame rate site', loc.fps.ok && loc.fps.at === 0x207a24 && loc.fps.getter === 0x1fe5a0 && loc.fps.konst === 0x2a2c50 &&
+        loc.fps.value === 60 && loc.fps.is === 'stock', json(loc.fps));
 } else {
     process.stdout.write('skip reference build: set CARPLAY_BIN to a copy of the unit\'s /usr/bin/carplay (carplay 22.28.3)\n');
 }

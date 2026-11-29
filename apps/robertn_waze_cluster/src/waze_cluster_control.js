@@ -106,6 +106,10 @@ const SIZE = '1088x480';
  * phone's own turn card sits small at the top. A unit patched with an earlier one
  * (504x432+286+8, 504x368+286+72) reads as Update needed. */
 const SAFE = '504x380+286+0';
+/* The rest of the setup CarPlay's Patch button writes on the high panel: the full cluster
+ * page as the start page, the ShowUI URL without the arrival-time card, Cast's 200x88 mm,
+ * and the cluster stream at 30 pictures a second. A unit on another reads as Update needed. */
+const START = 'root', SHOWUI = 'noeta', PHYS = '200x88', FPS = 30;
 /* The HUD map's size: HUD_STEP_PCT steps from HUD_MIN_PCT to HUD_MAX_PCT (85 %, the widest the HUD shows
  * whole), HUD_SIZE_STEPS of them. Standard (0) counts as HUD_STANDARD_PCT, about what the fitted box is. */
 const HUD_MIN_PCT = 30, HUD_MAX_PCT = 85, HUD_STEP_PCT = 5, HUD_STANDARD_PCT = 57;
@@ -903,11 +907,14 @@ class WazeClusterControl extends EventEmitter {
     }
 
     /* A patch other than the one CarPlay's Patch button writes: another capture sink,
-     * panel, size or safe area, from an older app, or the cluster map URL without
-     * the arrival-time card. */
+     * panel, size or safe area, from an older app, the cluster map URL without
+     * the arrival-time card, or another start page, ShowUI URL, physical size or
+     * frame rate; each field only where patchd reports it. */
     _outdated(ps) {
         return !!((ps.mode && ps.mode !== 'avb') || (ps.panel && ps.panel !== 'high') ||
-            (ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'no-eta');
+            (ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'no-eta' ||
+            (ps.start && ps.start !== START) || (ps.showui && ps.showui !== SHOWUI) ||
+            (ps.phys && ps.phys !== PHYS) || (ps.fps && ps.fps !== FPS));
     }
 
     /* ---- BMW's turn box ---- */
@@ -1345,5 +1352,5 @@ class WazeClusterControl extends EventEmitter {
 module.exports = {
     WazeClusterControl, LineSocket,
     RENDER_PATH, PATCH_PATH, PENDING_PATH, AA_PENDING_PATH, BOOT_ID_PATH,
-    SIZE, SAFE, ZOOM_STEP, RESTART_FAILED, SHOWN_ON, HUD_SIZE_STEPS, renderCommands
+    SIZE, SAFE, START, SHOWUI, PHYS, FPS, ZOOM_STEP, RESTART_FAILED, SHOWN_ON, HUD_SIZE_STEPS, renderCommands
 };

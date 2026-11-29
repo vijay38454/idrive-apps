@@ -27,7 +27,12 @@
  *           urlBuiltTwice, urlFrom, urlCtorOther, noUrlGlobal, noUrlDtor,
  *           showSwapped, showFrom, showRaxRead, showRsiSet, showUnchecked,
  *           showExpr, setShowUi, twoAltGetters, altGetterCalls, altBuiltTwice,
- *           altAlone, showJumpedInto, showReadTwice, relocShow, pointShow })
+ *           altAlone, showJumpedInto, showReadTwice, relocShow, pointShow,
+ *           fps, fpsTwice, fpsValue, fpsGetterCalls })
+ * fps (opt in, so the other offsets stay put): the info builder reads the
+ * cluster display's maxFPS through a getter of a 32-bit constant (call ;
+ * mov eax,[rax]), fpsTwice twice, fpsValue its value (60), fpsGetterCalls
+ * with a call in the getter.
  *     -> { buf, at: the offsets and values the locator should report }
  */
 'use strict';
@@ -148,7 +153,9 @@ function build(o) {
         ['g24', [0x48, 0x8b, 0x47, 0x24]], ['g2c', [0x0f, 0xb7, 0x47, 0x2c]], ['g2e', [0x0f, 0xb7, 0x47, 0x2e]]];
     getters.forEach(function (g) { fn(g[0]); b.apply(null, g[1].concat([0xc3])); });
     fn('display'); b(0xc3);
+    if (o.fps) { fn('fpsGetter'); if (o.fpsGetterCalls) call('display'); lea(0x48, 0x05, 'g.fps'); b(0xc3); }
     fn('info'); call('ctor'); getters.forEach(function (g) { b(0x48, 0x89, 0xdf); call(g[0]); });
+    for (var f = 0; f < (o.fps ? (o.fpsTwice ? 2 : 1) : 0); f++) { if (!f) label('info.fps'); call('fpsGetter'); b(0x8b, 0x00, 0x89, 0xc1); }
     if (!o.noUrlGlobal) { lea(0x48, 0x15, 'g.url'); call('display'); }
     b(0xc3);
 
@@ -217,6 +224,7 @@ function build(o) {
     labels['g.url'] = pd; pd += 32;
     labels['g.alt'] = pd; pd += 32;
     labels['g.dso'] = pd; pd += 8;
+    if (o.fps) { labels['g.fps'] = pd; buf.writeUInt32LE(o.fpsValue !== undefined ? o.fpsValue : 60, pd); pd += 8; }
     str('s.decoy', 'mCarPlay->GetDisplaySource(videoSource, uiid)');
     for (var n = 0; n < (o.twoSinks ? 2 : 1); n++) {
         str('s.before' + n, 'checkError().');
@@ -295,6 +303,7 @@ function build(o) {
             stock: STOCK_HIGH,
             spare: labels['s.spare'], urlLea: labels['sinit.url'], info: labels.info, log: labels['start.spare'], gUrl: labels['g.url'], gateCmp: labels['altGate.cmp'],
             showStr: labels['s.show'], showCall: labels['rs.showui'], altGetter: labels.altGetter,
+            fps: labels['info.fps'], fpsGetter: labels.fpsGetter, fpsConst: labels['g.fps'],
         },
     };
 }

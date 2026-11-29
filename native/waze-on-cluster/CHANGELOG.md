@@ -6,6 +6,17 @@ The cluster map comes back by itself, after a blink of about half a
 second, when the phone changes its video stream (for example as a route
 starts); before, it could stay black until the cluster was switched off
 and on.
+CarPlay on the high panel: the patch asks the phone for the cluster map at
+30 pictures a second, as Cast does, in place of 60 (`--fps 30`, a default
+of patchd's plan, the Patch button, an install and boot recovery); the
+centre screen's rate is unchanged, and a CarPlay build without that site
+gets the other edits without it. A plan without `--safe` writes the same
+safe area as the default (504x380 at 286,0). patchd's status says the
+start page, the ShowUI URL, the physical size and the frame rate, so the
+app can show `Update needed` on a car on an older setup. The cluster map's
+updates go as packed blocks by default (`always_packed = 1`;
+`always_packed = 0` in features.conf turns it off). The receive queue keeps
+1024 packets, not 4096, about 4 MB less memory held.
 
 CarPlay on the high panel: with nothing typed, the patch (patchd's own
 plan, CarPlay's Patch button, an install and boot recovery) asks the phone

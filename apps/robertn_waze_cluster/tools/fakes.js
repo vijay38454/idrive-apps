@@ -234,6 +234,9 @@ class FakePatch extends LineServer {
         this.res = null;    /* the advertised geometry patchd reports: "WxH" */
         this.safe = null;   /* and its safe area: "WxH+X+Y" */
         this.mapurl = undefined;   /* the map URL edit: 'eta' | 'no-eta' | 'off' | null; undefined: a daemon that does not send it */
+        /* The start page, ShowUI URL, physical size and frame rate patchd reports
+         * ('root', 'noeta', '200x88', 30 when patched as today); undefined: a daemon that does not send them. */
+        this.start = undefined; this.showui = undefined; this.phys = undefined; this.fps = undefined;
         this.carplay = null;  /* 'deferred' once a patch is written but not active */
         this.pending = null;  /* 'apply' | 'revert': the change waiting for a head-unit start */
         this.conflict = null; /* why the install left carplay as it was */
@@ -301,7 +304,7 @@ class FakePatch extends LineServer {
 
     _status() {
         return { ev: 'status', state: this.busy ? 'busy' : this.state, panel: this.panel,
-            res: this.res, safe: this.safe, mapurl: this.mapurl, carplay: this.carplay, reason: this.reason,
+            res: this.res, safe: this.safe, mapurl: this.mapurl, start: this.start, showui: this.showui, phys: this.phys, fps: this.fps, carplay: this.carplay, reason: this.reason,
             pending: this.pending, conflict: this.conflict, recovered: this.recovered, removed: this.removed, aa: this.aa,
             removable: this.removable !== null ? this.removable : this.pending === 'apply' || (!this.pending && ['patched', 'unknown', 'error'].includes(this.state)),
             busy: this.busy ? 'carplay' : this.aa.state === 'busy' ? 'aa' : this._rebooting ? 'restart' : null,
@@ -439,6 +442,10 @@ class FakePatch extends LineServer {
                 this.res = msg.panel === 'high' ? '1088x480' : null;
                 this.safe = msg.panel === 'high' ? '504x380+286+0' : null;
                 if (this.mapurl !== undefined) this.mapurl = 'eta';
+                if (this.start !== undefined) this.start = msg.panel === 'high' ? 'root' : null;
+                if (this.showui !== undefined) this.showui = msg.panel === 'high' ? 'noeta' : 'eta';
+                if (this.phys !== undefined) this.phys = msg.panel === 'high' ? '200x88' : null;
+                if (this.fps !== undefined) this.fps = msg.panel === 'high' ? 30 : null;
                 this.reason = 'restarted';
                 this.log('apply done');
                 this._broadcast(this._status());

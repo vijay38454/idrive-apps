@@ -776,7 +776,8 @@ function writePending(t, action, run, extra) {
 }
 
 /* The CarPlay state the edit lines of a patcher status say (status or
- * overlay): {state, mode, reason, res, safe, mapurl, panel, ours}. */
+ * overlay): {state, mode, reason, res, safe, mapurl, start, showui, phys,
+ * fps, panel, ours}. */
 function editState(text, known) {
     var variant = /variant:\s+PATCHED -> IC_(HIGH|MID)/.exec(text);
     var redirect = /sink:\s+REDIRECTED -> (\S+)/.exec(text);
@@ -791,10 +792,21 @@ function editState(text, known) {
      * without the ShowUI URL edit), 'no-eta' (either in a form CarPlay's
      * Patch button replaces or completes), 'off', or null where the
      * build lacks both or the status says neither. */
-    var m5 = /^mapurl:\s+(ORIGINAL|PATCHED WITH ETA|PATCHED) /m.exec(text), m6 = /^showui:\s+(ORIGINAL|PATCHED) /m.exec(text);
+    var m5 = /^mapurl:\s+(ORIGINAL|PATCHED WITH ETA|PATCHED)[ ,]/m.exec(text), m6 = /^showui:\s+(ORIGINAL|PATCHED) /m.exec(text);
     var e5 = m5 ? m5[1] : null, e6 = m6 ? m6[1] : null;
     var mapurl = e5 === 'PATCHED WITH ETA' || (e5 === 'PATCHED' && e6 === 'ORIGINAL') || (e5 === 'ORIGINAL' && e6 === 'PATCHED') ? 'no-eta'
         : e6 === 'PATCHED' ? 'eta' : e5 === 'PATCHED' ? 'map' : e5 === 'ORIGINAL' || e6 === 'ORIGINAL' ? 'off' : null;
+    /* What the patch asks the phone for, each null where the status does
+     * not say: start, the initial page ('root' the full cluster page, 'map'
+     * the map alone); showui, the ShowUI URL ('noeta', 'eta', 'stock');
+     * phys, the advertised physical size ("WxH" mm); fps, the cluster
+     * display's frame rate (30 patched, 60 stock). */
+    var start = /^mapurl:\s+PATCHED, FULL PAGE/m.test(text) ? 'root' : /^mapurl:\s+PATCHED[ (]/m.test(text) ? 'map' : null;
+    var showui = /^showui:\s+PATCHED \(ShowUI URL without ETA/m.test(text) ? 'noeta' : /^showui:\s+PATCHED /m.test(text) ? 'eta'
+        : /^showui:\s+ORIGINAL/m.test(text) ? 'stock' : null;
+    var physMatch = /res:\s+PATCHED \(IC_HIGH advertises \d+x\d+ at (\d+x\d+)mm/.exec(text);
+    var fpsMatch = /^fps:\s+PATCHED \(the cluster display advertises maxFPS (\d+)/m.exec(text);
+    var fps = fpsMatch ? Number(fpsMatch[1]) : /^fps:\s+ORIGINAL/m.test(text) ? 60 : null;
     var state, mode = null, reason = null;
     var res = resMatch ? resMatch[1] : null;
     /* The advertised safe area as "WxH+X+Y". A patched binary with another
@@ -818,7 +830,8 @@ function editState(text, known) {
     }
     else if (/variant:\s+ORIGINAL/.test(text) && sinkOriginal) state = 'original';
     else state = 'unknown';
-    return { state: state, mode: mode, reason: reason, res: res, safe: safe, mapurl: mapurl, panel: variant ? variant[1].toLowerCase() : null,
+    return { state: state, mode: mode, reason: reason, res: res, safe: safe, mapurl: mapurl, start: start, showui: showui, phys: physMatch ? physMatch[1] : null, fps: fps,
+             panel: variant ? variant[1].toLowerCase() : null,
              ours: !!(variant || selfstart || resMatch || sinkRedirected) };
 }
 
@@ -910,7 +923,8 @@ function readState(cb, fresh) {
         var carplay = null, binary = state;
         var pending = readPending(CP);
         if (pending) { state = 'unknown'; mode = null; reason = pending.reason; carplay = 'deferred'; }
-        var st = { state: state, panel: es.panel, mode: mode, res: res, safe: safe, mapurl: mapurl, reason: reason, carplay: carplay,
+        var st = { state: state, panel: es.panel, mode: mode, res: res, safe: safe, mapurl: mapurl, start: es.start, showui: es.showui, phys: es.phys, fps: es.fps,
+                        reason: reason, carplay: carplay,
                         pending: pending ? pending.action || 'apply' : null, pendingBy: pending ? pending.by : null,
                         conflict: conflict, coding: coding ? Number(coding[1]) : null, binary: binary, known: known, backup: hasBackup, restorable: restorable, recovered: recovered(TARGET),
                         otherBuild: !!other, replaced: replaced,
@@ -1012,7 +1026,8 @@ function inmemOverlay(t, st, cb) {
  * the status shows. */
 function cpOverlayState(text) {
     var es = editState(text, true);
-    return { state: es.state, mode: es.mode, reason: es.reason, show: { panel: es.panel, res: es.res, safe: es.safe, mapurl: es.mapurl } };
+    return { state: es.state, mode: es.mode, reason: es.reason, show: { panel: es.panel, res: es.res, safe: es.safe, mapurl: es.mapurl,
+        start: es.start, showui: es.showui, phys: es.phys, fps: es.fps } };
 }
 
 /* aapd's: every site patched and the geometry of the copy it reads. */
@@ -1187,6 +1202,7 @@ function status(extra, aaExtra, opts) {
         if (--left) return;
         var cpBusy = busy === 'carplay';
         var msg = { ev: 'status', state: cpBusy ? 'busy' : st.state, panel: st.panel, mode: st.mode, res: st.res, safe: st.safe, mapurl: st.mapurl,
+                    start: st.start, showui: st.showui, phys: st.phys, fps: st.fps,
                     removable: !!(st.restorable || st.removable), busy: busy || (rebooting ? 'restart' : null), restart: restartMsg() };
         if (!cpBusy && st.reason) msg.reason = st.reason;
         if (!cpBusy && st.carplay) msg.carplay = st.carplay;

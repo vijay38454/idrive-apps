@@ -745,6 +745,48 @@ function locateMapUrl(im, res, sp, r, rela, inits) {
     };
 }
 
+/* ---- The cluster display's frame rate (a test build) -------------------- */
+
+/* The cluster display builder (Edit 4's reader, Edit 5's builder) hands the
+ * display's maxFPS to the display config's constructor: `call G ; mov
+ * eax,[rax]`, G a small function returning the address of a 32-bit
+ * constant (one `lea rax,[rip+K]`, then `ret` or `add rsp,imm8 ; ret`: its
+ * only other call is the stack check's, after that ret), the 60 the main
+ * display's builder reads too. The edit
+ * (`--fps 30`) rewrites this cluster site alone to `mov eax,30 ; xchg ax,ax`
+ * (7 bytes), so K and the main display stay as they are. Found exactly
+ * once in the builder, stock or patched; otherwise absent. */
+var FPS_LEN = 7, FPS_STOCK = 60;
+function fpsForm(n) { var b = Buffer.from([0xb8, 0, 0, 0, 0, 0x66, 0x90]); b.writeUInt32LE(n, 1); return b; }
+var FPS_FORMS = { '30': fpsForm(30) };
+function fpsGetter(im, to) {
+    var fn = to === null ? null : im.func(to), buf = im.buf, leas = [];
+    if (!fn || fn.off !== to || fn.end - fn.off > 0x40) return null;
+    for (var p = fn.off; p + 7 <= fn.end; p++) if (buf[p] === 0x48 && buf[p + 1] === 0x8d && buf[p + 2] === 0x05) leas.push(p);
+    if (leas.length !== 1) return null;
+    var e = leas[0] + 7, ret = buf[e] === 0xc3 ? e : buf[e] === 0x48 && buf[e + 1] === 0x83 && buf[e + 2] === 0xc4 && buf[e + 4] === 0xc3 ? e + 4 : null;
+    if (ret === null || im.calls(fn.off, ret).length !== 0) return null;
+    var k = im.off(leaVa(im, leas[0] + 3, leas[0] + 7));
+    return k === null || k + 4 > buf.length ? null : { getter: to, konst: k, value: buf.readUInt32LE(k) };
+}
+function locateFps(im, res) {
+    if (!res.ok) return { ok: false, reason: 'frame rate: no cluster display builder (' + res.reason + ')' };
+    if (res.readers.length !== 1) return { ok: false, reason: 'frame rate: ' + res.readers.length + ' cluster display builders' };
+    var fn = res.readers[0], buf = im.buf, stock = [], patched = [];
+    for (var p = fn.off; p + FPS_LEN <= fn.end; p++) {
+        if (buf[p] === 0xe8 && buf[p + 5] === 0x8b && buf[p + 6] === 0x00) {
+            var g = fpsGetter(im, im.rel(p + 1, p + 5));
+            if (g) stock.push(Object.assign({ at: p }, g));
+        }
+        Object.keys(FPS_FORMS).forEach(function (k) { if (buf.slice(p, p + FPS_LEN).equals(FPS_FORMS[k])) patched.push({ at: p, form: k }); });
+    }
+    if (stock.length + patched.length !== 1) return { ok: false, reason: 'frame rate: ' + (stock.length + patched.length) + ' sites in the cluster display builder (want 1)' };
+    if (stock.length && stock[0].value !== FPS_STOCK) return { ok: false, reason: 'frame rate: the constant reads ' + stock[0].value + ', not ' + FPS_STOCK };
+    var site = stock[0] || patched[0];
+    return { ok: true, at: site.at, len: FPS_LEN, is: stock.length ? 'stock' : site.form, getter: site.getter, konst: site.konst, value: site.value,
+        forms: Object.keys(FPS_FORMS).map(function (k) { return { name: k, bytes: FPS_FORMS[k].toString('hex') }; }) };
+}
+
 /* ---- Edit 6: the ShowUI URL --------------------------------------------- */
 
 /* requestStream sends the phone ShowUI(alternateDisplayUrl().c_str(), uuid):
@@ -1049,6 +1091,8 @@ function locate(buf) {
     var inits = stringInits(im);
     out.mapurl = locateMapUrl(im, out.res, spare, refs, hit.addends, inits);
     if (out.mapurl.ok) refuse(relocated(im, [['mapurl', out.mapurl.slot, out.mapurl.len], ['mapurl', out.mapurl.lea, 7]]));
+    out.fps = locateFps(im, out.res);
+    if (out.fps.ok && relocated(im, [['fps', out.fps.at, FPS_LEN]]).edits.length) out.fps = { ok: false, reason: 'frame rate: a dynamic relocation over the edit' };
     out.showui = locateShowUi(im, str, refs, inits, hit.addends);
     if (out.showui.ok) refuse(relocated(im, [['showui', out.showui.str, out.showui.len], ['showui', out.showui.call, out.showui.callLen]]));
     var failed = [out.variant, out.sink, out.selfstart, out.res].filter(function (e) { return !e.ok; });
@@ -1114,7 +1158,7 @@ function partsDiffering(p, buf) {
 function sha256(b) { return require('crypto').createHash('sha256').update(b).digest('hex'); }
 
 module.exports = {
-    locate: locate, buildId: elfBuildId, SINK_STOCK: SINK_STOCK, MAP_URL: MAP_URL, ROOT_URL: ROOT_URL, MAP_URL_FORMS: FORMS, SHOWUI_URL: SHOWUI_URL, ALT_URL: ALT_URL,
+    locate: locate, buildId: elfBuildId, FPS_FORMS: FPS_FORMS, FPS_STOCK: FPS_STOCK, SINK_STOCK: SINK_STOCK, MAP_URL: MAP_URL, ROOT_URL: ROOT_URL, MAP_URL_FORMS: FORMS, SHOWUI_URL: SHOWUI_URL, ALT_URL: ALT_URL,
     SHOWUI_NOETA_URL: SHOWUI_NOETA_URL,
     stockOriginal: stockOriginal, partsDiffering: partsDiffering,
     /* both patchers' words for a file another build than its backup by its

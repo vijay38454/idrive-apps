@@ -298,8 +298,9 @@ async function main() {
     ok('fresh: / never remounted', remounts().length === 0 && ro());
     ok('fresh: nothing started, stopped, killed or rebooted', changes().length === 0, changes().join('; '));
     st = await daemonStatus();
-    ok('fresh: patchd reports the pending apply', st.state === 'unknown' && st.pending === 'apply' &&
-        st.carplay === 'deferred' && !st.conflict && st.res === '1088x480' && st.mapurl === 'eta', JSON.stringify(st));
+    ok('fresh: patchd reports the pending apply, today\'s setup', st.state === 'unknown' && st.pending === 'apply' &&
+        st.carplay === 'deferred' && !st.conflict && st.res === '1088x480' && st.mapurl === 'eta' &&
+        st.start === 'root' && st.showui === 'noeta' && st.phys === '200x88' && st.fps === 30 && st.safe === '504x380+286+0', JSON.stringify(st));
 
     /* The install run again (a reinstall or a rollback's activate): nothing changes. */
     before = disk();
@@ -311,8 +312,8 @@ async function main() {
     /* The head-unit start: carplay's start is armed, its memory holds the plan. */
     ok('patched: the head-unit start runs the patch in memory', headUnitStart() === 'patched' && mem() === 'patched');
     st = await daemonStatus();
-    ok('patched: patchd reports patched, avb, high, the map URL with ETA, nothing pending', st.state === 'patched' && st.mode === 'avb' && st.panel === 'high' &&
-        st.mapurl === 'eta' && !st.pending && !st.carplay, JSON.stringify(st));
+    ok('patched: patchd reports patched, avb, high, the full page, no ETA, 200x88 mm, 30 a second, nothing pending', st.state === 'patched' && st.mode === 'avb' && st.panel === 'high' &&
+        st.mapurl === 'eta' && st.start === 'root' && st.showui === 'noeta' && st.phys === '200x88' && st.fps === 30 && !st.pending && !st.carplay, JSON.stringify(st));
     before = disk();
     r = hook('activate');
     ok('patched: activate changes nothing, asks for nothing', r.code === 0 && disk() === before && !r.result.reboot && marker() === null && armed(), JSON.stringify(r.result));
@@ -1024,7 +1025,7 @@ async function main() {
         bootStep.status === 0 && /in-memory patch planned/.test(bootStep.stdout) && /carplay boot check: armed/.test(bootStep.stdout) && disk() === sha(SRCBUF) &&
         armed() && !!toPlan && toPlan.enabled === true && !toPlan.needsPlan && !!inmem.current('carplay') &&
         JSON.stringify(toPlan.args) === JSON.stringify(['--panel', 'high', '--coding', headUnit.CODING,
-            '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0']) && ro(),
+            '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0', '--fps', '30']) && ro(),
         JSON.stringify([bootStep.stdout.slice(-600), toPlan]));
     runs(TGT);
     var watcher2 = cp.spawn(process.execPath, [path.join(__dirname, '..', 'recovery.js')], { env: Object.assign({}, ENV, { WOC_RECOVERY_TICK_MS: '100' }), stdio: 'ignore' });

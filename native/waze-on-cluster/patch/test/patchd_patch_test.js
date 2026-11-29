@@ -433,7 +433,7 @@ async function main() {
     ok('list written after boot: the stock AVB sink\'s plan armed', !!rc && rc.args.indexOf('--sink') < 0 && rc.args.indexOf('--capture') < 0 && armed(), JSON.stringify(rc));
     /* The Patch button with no options typed plans the high panel's cluster setup. */
     ok('the Patch button\'s plan: exactly the high panel\'s cluster setup', !!rc && JSON.stringify(rc.args) === JSON.stringify(['--panel', 'high', '--coding', car.CODING,
-        '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0']), JSON.stringify(rc));
+        '--start-page', 'root', '--phys', '200x88', '--showui', 'noeta', '--safe', '504x380+286+0', '--fps', '30']), JSON.stringify(rc));
 
     /* Loaded again (a later boot in effect): the next change restarts carplay
      * and clears the pending start. */
