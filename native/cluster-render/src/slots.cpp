@@ -827,28 +827,6 @@ void SlotManager::on_participant(const std::string &guid, int64_t now_ms)
         wake_event((int)i, "RAMSES participant " + guid + " connected", now_ms);
 }
 
-void SlotManager::on_stock_fetch(uint64_t content, uint32_t status, int64_t now_ms)
-{
-    uint32_t &last = stock_fetch_[content];
-    const bool failed = last == 1 && status == 0;   /* E_FETCH_STATUS_FETCHING -> FAILED */
-    last = status;
-    if (!failed || by_scene(content) >= 0)
-        return;
-    for (size_t i = 0; i < specs_.size(); i++) {
-        auto rows = slots_.find(specs_[i].slot);
-        if (rows == slots_.end())
-            continue;
-        for (const SlotInfo &r : rows->second)
-            if (r.content == content) {
-                char b[96];
-                std::snprintf(b, sizeof b, "the stock HMI's 0x%llx failed to fetch in slot 0x%llx",
-                              (unsigned long long)content, (unsigned long long)specs_[i].slot);
-                wake_event((int)i, b, now_ms);
-                break;
-            }
-    }
-}
-
 void SlotManager::wake_event(int i, const std::string &why, int64_t now_ms)
 {
     Target &t = t_[i];

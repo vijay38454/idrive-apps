@@ -5522,8 +5522,9 @@ static void refresh_watch_line()
 
 /* main8: BMW's navigation waking (SlotManager::kWakeQuietMs). The car's
  * 18:36:00.328-02.949 sequence, offsets as logged: 0x1000300 fetch 1 -> 0
- * twice in slot 0x100, then NAVI_JV (...0004) and NAVI_HG (...0003)
- * connect to our client; one republish, at the 4 s cap, after both. */
+ * twice in slot 0x100 (no trigger), then NAVI_JV (...0004) and NAVI_HG
+ * (...0003) connect to our client; one republish, 4 s after the first
+ * connect, after both. */
 static void wake_republish()
 {
     static const std::string kJv = "00000000-0000-0000-0000-000000000004", kHg = "00000000-0000-0000-0000-000000000003";
@@ -5543,15 +5544,15 @@ static void wake_republish()
         return n;
     };
     /* The burst; returns when its last event came. */
-    auto burst = [](Rig &r) {
+    /* The stock fetch 1 -> 0 is the display's (Dcsm2Port logs it; the
+     * slot manager is not told); connects: the two participants after. */
+    static int64_t jv_at;   /* when the first connect came */
+    auto burst = [](Rig &r, bool connects = true) {
         const int64_t t0 = r.now;
-        r.m.on_stock_fetch(kHmiMap, 1, r.now);
-        r.run(20);
-        r.m.on_stock_fetch(kHmiMap, 0, r.now);
-        r.run(t0 + 103 - r.now);
-        r.m.on_stock_fetch(kHmiMap, 1, r.now);
-        r.m.on_stock_fetch(kHmiMap, 0, r.now);
         r.run(t0 + 2018 - r.now);
+        if (!connects)
+            return t0;
+        jv_at = r.now;
         r.m.on_participant(kJv, r.now);
         r.run(t0 + 2621 - r.now);
         r.m.on_participant(kHg, r.now);
@@ -5573,9 +5574,8 @@ static void wake_republish()
         const int64_t t0 = burst(r);
         const int64_t last = r.now;
         const int64_t wake = r.m.wake_in_ms(r.now);
-        /* The first event is the first fetch 1 -> 0, 20 ms after t0. */
         ok("wake: the loop wakes for the pending republish, at the cap",
-           wake > 0 && wake == t0 + 20 + SlotManager::kWakeMaxMs - r.now);
+           wake > 0 && wake == jv_at + SlotManager::kWakeMaxMs - r.now);
         int64_t at = -1;
         for (int n = 0; n < 1000 && at < 0; n++) {
             r.run(10);
@@ -5585,14 +5585,14 @@ static void wake_republish()
         const int at_fire = publishes();
         r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);   /* the KOMBI subscribes again */
         r.run(SlotManager::kRefreshWatchMs);
-        const bool line = logged_has("target map: refresh republish (BMW's navigation woke, the stock HMI's 0x1000300 "
-                                     "failed");
+        const bool line = logged_has("target map: refresh republish (BMW's navigation woke, RAMSES participant "
+                                     "00000000-0000-0000-0000-000000000004 connected)");
         bool watched = false;
         for (const std::string &l : lines)
             watched = watched || l.find("target map: refresh republish +3000 ms") != std::string::npos;
-        ok("wake: the car's 18:36 burst republishes the map once, at the 4 s cap, after the last connect",
-           at_fire == 1 && publishes() == 1 && at > last && at >= t0 + SlotManager::kWakeMaxMs &&
-               at <= t0 + SlotManager::kWakeMaxMs + 30 && r.m.refresh_mode() == RefreshMode::NewTex && line);
+        ok("wake: the car's 18:36 burst republishes the map once, 4 s after the first connect, after the last",
+           at_fire == 1 && publishes() == 1 && at > last && at >= jv_at + SlotManager::kWakeMaxMs &&
+               at <= jv_at + SlotManager::kWakeMaxMs + 30 && t0 > 0 && r.m.refresh_mode() == RefreshMode::NewTex && line);
         ok("wake: the +3000 ms watch line follows", watched);
         /* Still shown, a second burst within 30 s. */
         r.run(5000);
@@ -5606,11 +5606,17 @@ static void wake_republish()
     {
         Rig r;   /* not shown: the target is not wanted */
         r.m.on_participant(kJv, r.now);
-        r.rows(kMapSlot, 2, {{kHmiMap, 0}});
-        r.m.on_stock_fetch(kHmiMap, 1, r.now);
-        r.m.on_stock_fetch(kHmiMap, 0, r.now);
         r.run(6000);
         ok("wake: a connect while the map is not shown republishes nothing", publishes() == 0);
+    }
+    {
+        Rig r;   /* 18:29:35: BMW's fetch 1 -> 0 alone, no connect, no blank */
+        shown(r);
+        const int64_t t0 = r.now;
+        burst(r, false);
+        r.run(6000);
+        ok("wake: BMW's 0x1000300 fetch 1 -> 0 alone republishes nothing", publishes() == 0 && t0 > 0 &&
+                                                                          r.state(0) == TargetState::Shown);
     }
     {
         Rig r;

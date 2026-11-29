@@ -684,22 +684,21 @@ public:
     /* BMW's own navigation waking (car, 2026-11-29 18:35:58-18:36:03, the
      * first Apple/Google route change after a head-unit start): CarPlay
      * drops turn-by-turn, BMW starts its NAVI_HG/NAVI_JV RAMSES clients
-     * (...0003, ...0004), its 0x1000300 fails to fetch in slot 0x100 (fetch
-     * 1 -> 0 at 00.328 and 00.431), it hands back (ProjectedModeActive,
-     * 02.778, DLT), and the two connect to our client (02.346, 02.949).
-     * From then the KOMBI keeps our map subscribed and draws nothing;
-     * only a republish (unpublish, publish: it subscribes again) woke it
-     * (18:38:31). So, while a target that takes over the stock HMI's slot
-     * (take_over_stock) is shown and wanted, a wake burst opens at either
-     * (on_participant, on_stock_fetch), and its scene is republished
-     * once, whatever the refresh mode, when kWakeQuietMs passes with no
-     * further event, or kWakeMaxMs after the first, at most once in
-     * kWakeGapMs. kWakeQuietMs clears the 1915 ms gap at 18:36 (00.431 to
-     * 02.346) and the 3.2 s at 18:10 (last event 06.192, BMW's box back
-     * 09.352), so the cap decides on every burst seen: republished
-     * 18:36:04.328, 1.4 s after the last connect and 1.55 s after the
-     * hand-back. A burst is dropped, logged, when the target is not shown
-     * or nothing wants it (the phone gone: BMW's map keeps the slot). */
+     * (...0003, ...0004), tries its own map in slot 0x100 and hands back
+     * (ProjectedModeActive, 02.778, DLT); the two connect to our client at
+     * 02.346 and 02.949. From then the KOMBI keeps our map subscribed and
+     * draws nothing; only a republish (unpublish, publish: it subscribes
+     * again) woke it (18:38:31). All five blanks that day followed these
+     * connects; BMW's failed fetch of 0x1000300 also comes on boots with
+     * no blank (18:29:35), so it sets nothing off. So, while a target that
+     * takes over the stock HMI's slot (take_over_stock) is shown and
+     * wanted, a participant connecting (on_participant) opens a wake burst,
+     * and its scene is republished once, whatever the refresh mode, when
+     * kWakeQuietMs passes with no further connect, or kWakeMaxMs after the
+     * first, at most once in kWakeGapMs: 18:36:06.346 there, after both
+     * connects and the hand-back. A burst is dropped, logged, when the
+     * target is not shown or nothing wants it (the phone gone: BMW's map
+     * keeps the slot). */
     static const int64_t kWakeQuietMs = 3500;
     static const int64_t kWakeMaxMs = 4000;
     static const int64_t kWakeGapMs = 30000;
@@ -707,9 +706,6 @@ public:
      * newParticipantHasConnected); a renderer that ever subscribed to one
      * of our scenes (the KOMBI reconnecting) is not one. */
     void on_participant(const std::string &guid, int64_t now_ms);
-    /* The fetch status of content not ours; FETCHING -> FAILED of content
-     * the latest table names in a take_over_stock target's slot. */
-    void on_stock_fetch(uint64_t content, uint32_t status, int64_t now_ms);
     RefreshMode refresh_mode() const { return refresh_mode_; }
 
     void tick(int64_t now_ms);
@@ -974,7 +970,7 @@ private:
     void refresh(int i, const char *why, int64_t now_ms);
     /* The same in mode m; wake: the wake's republish, logged with why. */
     void refresh_in(int i, const char *why, RefreshMode m, bool wake, int64_t now_ms);
-    /* A wake event for target i (on_participant, on_stock_fetch). */
+    /* A wake event for target i (on_participant). */
     void wake_event(int i, const std::string &why, int64_t now_ms);
     /* Target i's open wake burst, at its tick. */
     void wake_by(int i, int64_t now_ms);
@@ -1106,7 +1102,6 @@ private:
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */
     std::map<uint64_t, Subscribers> subs_;   /* by published scene id */
     std::set<std::string> renderers_;        /* every guid that subscribed to one of our scenes */
-    std::map<uint64_t, uint32_t> stock_fetch_;   /* content not ours -> its last fetch status */
     uint64_t sub_lines_ = 0;                 /* subscription lines seen, any scene */
     bool unobservable_logged_ = false;
     bool console_live_ = true;               /* console_live_since, as last logged */
