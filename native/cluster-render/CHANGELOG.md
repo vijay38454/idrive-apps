@@ -9,19 +9,6 @@ first connect at most, at most once in 30 s, logged with
 what set it off: until then the KOMBI kept our map and drew nothing. Not
 when our map is no longer shown or wanted (the phone gone: BMW's map stays).
 
-The refresh also runs when BMW's turn box comes up while our map is shown
-(at once and 1.5 s later), and when BMW's map goes behind ours, each at most
-once in 5 s and logged with what set it off: the first Apple or Google route
-after a head-unit start blanked our map 1-2 s after the box came up.
-`cluster-render refresh-now` runs it once by hand.
-
-A client's resend no longer takes the map off the cluster for a moment by
-default: the picture is written again in place, and the way it is done can
-be switched while the car runs (`cluster-render refresh-mode full | newtex
-| remap | republish | off`, shown in `cluster-render status`; newtex at
-start). Each resend is logged with the mode, and 3 s later whether the
-renderer asked for resources and whether the map slot's rows changed.
-
 The upload cap never goes below 5500 KB/s (`upload_floor_kb_per_s` is now
 5500, the same as `upload_kb_per_s`), and a lower ceiling remembered from
 earlier drives is no longer used: the file is removed at start. A shown map

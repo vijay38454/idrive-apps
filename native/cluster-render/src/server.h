@@ -61,9 +61,6 @@ public:
     }
     /* The remembered ceiling's line for the status (CeilingMemory). */
     std::function<std::string()> ceiling_text;
-    /* The hello offers resend (PROTOCOL.md). A test turns it off to play a
-     * service from before it, which a client then does without. */
-    bool offers_resend = true;
 
 private:
     struct Client {

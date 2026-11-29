@@ -197,7 +197,7 @@ within one budget (`src/governor.h`, `kit/upload_pacer.h`):
   conf is the ceiling, and the remembered one is not used. With the floor
   at 5500 nothing lower is remembered, and a remembered value below the
   floor is read as the floor (at 5500: the file removed). A shown scene the
-  KOMBI removes within 2 s of our own resend in place is not counted.
+  KOMBI removes within 2 s of our own republish in place is not counted.
 - **What the log keeps.** One `INCIDENT` line each time a shown target is
   lost (why, the cap and ceiling, how long it was shown) and when it is
   back (put back after a lock, asked for in full, or shown again by the
@@ -353,46 +353,6 @@ Beside the layers:
 Each target's changes are flushed together once a tick, so the cluster never
 shows a half-written frame: a video or exclusive image left half written
 holds its target until its whole rewrite goes.
-
-### Refresh modes
-
-What a client's `resend` does (PROTOCOL.md), switched live with
-`cluster-render refresh-mode NAME` until the service restarts (the mode
-then starts as newtex); `cluster-render refresh-mode` and `cluster-render
-status` ("refresh mode: ...") print it. Only republish takes the scene
-from the display; none releases the slot or removes the fetch.
-
-| Mode | On a resend |
-|---|---|
-| `full` | every video layer of the target writes its newest picture whole again into the same buffer, in its next flush |
-| `newtex` (start) | the same, into a new buffer its quads point at in that flush; the old one dropped with the first flush 3 s later |
-| `remap` | the display asked to map the shown scene into its slot again, no unmap, no unfetch (iDrive 7; elsewhere nothing is done) |
-| `republish` | the scene unpublished and published again in place (before 0.8.18-main6) |
-| `off` | nothing |
-
-newtex starts because setData into the same buffer kept going during the
-car's freezes and changed nothing, and a map of content already mapped may
-only be answered E_DCSM_CONTENT_ALREADYMAPPED (CAR-ONLY); a new buffer is
-the most the renderer gets without a map request. Each resend logs
-`target map: refresh MODE (a client's resend): ...`, and 3 s later
-`target map: refresh MODE +3000 ms: renderer resource requests N (M
-resources); slot 0x100 rows changed: no|yes, now ...` ("not observable"
-while the renderer console is quiet). There is no automatic fallback to
-republish.
-
-The same refresh also runs, while the target is shown, when the stock HMI
-maps its turn box ("target guide_auto: the box is mapped", the route
-starting), again 1500 ms after that, and when the stock HMI's content parks
-behind ours in the target's own slot (map status 3), each at most once in
-5 s: `target map: refresh MODE (the stock HMI mapped its turn box)`,
-`(1500 ms after the stock HMI mapped its turn box)`, `(the stock HMI's
-content parked behind ours)`; one held back by the 5 s logs `target map: no
-refresh (...): the last one for it N ms ago`. Car, 2026-11-29 18:10:09: the
-first Apple/Google route after a head-unit start, our map blank 1-2 s after
-the box was mapped, with no resend and Hide BMW's turn box off.
-`cluster-render refresh-now` runs the mode once on every shown target, by
-hand (`(by hand, refresh-now)`). A refresh that comes within the 3 s watch
-of the one before logs that one's watch line early.
 
 ### Lifecycle
 

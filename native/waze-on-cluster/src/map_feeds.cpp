@@ -36,12 +36,10 @@ void MapFeeds::follow()
         hud_->changed(id_);
         log_info("hud: on, at most %u frames a second", hud_fps_);
     }
-    /* an auto re-offer has it down as off, the setting left on */
-    const bool cluster_wanted = cluster_on_ && reoffer_until_ms_ < 0;
-    if (cluster_wanted != !!cluster_) {
+    if (cluster_on_ != !!cluster_) {
         /* off, its connection closes: the renderer drops its layer and the
          * KOMBI shows its own content again */
-        if (cluster_wanted) {
+        if (cluster_on_) {
             cluster_.reset(new MapFeed(base_));
             cluster_->set_stream(live_, frozen_, picture_);
             if (hud_ && hud_->latest(&copy_))
@@ -51,7 +49,7 @@ void MapFeeds::follow()
                 hud_->hold(&copy_, id_);
             cluster_.reset();
         }
-        log_info("cluster: %s", cluster_wanted ? "on" : "off");
+        log_info("cluster: %s", cluster_on_ ? "on" : "off");
     }
     if (!hud_on_ && hud_) {
         /* its connection closes: the renderer drops its layer and lets the
@@ -146,31 +144,8 @@ bool MapFeeds::scaling_busy() const
     return (cluster_ && cluster_->scaling_busy()) || (hud_ && hud_->scaling_busy());
 }
 
-void MapFeeds::stream_changed(uint32_t changes, int64_t now_ms)
-{
-    if (changes == sps_changes_)
-        return;
-    sps_changes_ = changes;
-    if (!cluster_on_ || !cluster_ || reoffer_until_ms_ >= 0 || cluster_->status(std::string()).state != "showing")
-        return;
-    if (reoffer_ms_ >= 0 && now_ms - reoffer_ms_ < kReofferEveryMs)
-        return;
-    reoffer_ms_ = now_ms;
-    if (cluster_->resend()) {
-        log_info("auto re-offer: after the phone's stream changed: the map sent whole again, in its slot");
-        return;
-    }
-    reoffer_until_ms_ = now_ms + kReofferGapMs;
-    log_info("auto re-offer: after the phone's stream changed");
-    follow();
-}
-
 void MapFeeds::poll(int64_t now_ms)
 {
-    if (reoffer_until_ms_ >= 0 && now_ms >= reoffer_until_ms_) {
-        reoffer_until_ms_ = -1;
-        follow();
-    }
     if (cluster_)
         cluster_->poll(now_ms);
     if (hud_)
@@ -211,10 +186,7 @@ void MapFeeds::feed_hud(int64_t now_ms)
 
 int64_t MapFeeds::wake_in_ms(int64_t now_ms) const
 {
-    int64_t c = cluster_ ? cluster_->wake_in_ms(now_ms) : -1;
-    const int64_t h = hud_ ? hud_->wake_in_ms(now_ms) : -1;
-    if (reoffer_until_ms_ >= 0)
-        c = std::max<int64_t>(0, reoffer_until_ms_ - now_ms);
+    const int64_t c = cluster_ ? cluster_->wake_in_ms(now_ms) : -1, h = hud_ ? hud_->wake_in_ms(now_ms) : -1;
     return c < 0 ? h : h < 0 ? c : std::min(c, h);
 }
 

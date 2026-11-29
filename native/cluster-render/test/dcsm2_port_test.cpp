@@ -847,50 +847,6 @@ static void preload()
     ok("preload: a showing after the unmap is ignored", u.m.status(1).state == TargetState::Loaded && calls_are(""));
 }
 
-/* RefreshMode remap, the car's sequence: the map shown, a client's resend
- * (the phone's stream changed) maps it again with nothing else sent: no
- * unmap, no unfetch, the slot kept. The KOMBI refusing that map
- * (ALREADYMAPPED) changes nothing; a real REMOVED after it is still a
- * loss. With off, the resend sends nothing at all. */
-static void refresh_remap()
-{
-    const std::string map = "map 0x10004f0 class 0 slot 0x100";
-    Rig r;
-    r.m.set_refresh_mode(RefreshMode::Remap);
-    r.map_asked(false);
-    r.port.on_map_status(kMap, dcsm::E_MAP_STATUS_UNMAPPED, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, r.now);
-    r.tick();
-    calls.clear();
-    const bool asked = r.m.resend(0);
-    r.tick();
-    ok("remap: the resend maps the shown scene again, and only that",
-       asked && calls_are(map) && r.m.status(0).state == TargetState::Shown);
-    r.port.on_reply(dcsm::kReqMapContent, true, dcsm::E_DCSM_CONTENT_ALREADYMAPPED, "E_DCSM_CONTENT_ALREADYMAPPED",
-                    r.now);
-    for (int k = 0; k < 400; k++)
-        r.tick();
-    ok("remap: refused as already mapped: still shown, no unmap, no unfetch, no request",
-       r.m.status(0).state == TargetState::Shown && count("unmap 0x10004f0") == 0 &&
-           count("unfetch 0x10004f0") == 0 && count("fetch 0x10004f0") == 0 && count(map) == 0);
-    calls.clear();
-    r.port.on_fetch_status(kMap, dcsm::E_FETCH_STATUS_REMOVED, r.now);
-    r.tick();
-    ok("remap: a real REMOVED after it is still a loss", r.m.status(0).state != TargetState::Shown);
-
-    Rig o;
-    o.m.set_refresh_mode(RefreshMode::Off);
-    o.map_asked(false);
-    o.port.on_map_status(kMap, dcsm::E_MAP_STATUS_UNMAPPED, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, o.now);
-    o.tick();
-    calls.clear();
-    const bool taken = o.m.resend(0);
-    for (int k = 0; k < 400; k++)
-        o.tick();
-    ok("off: the resend taken and nothing sent, still shown",
-       taken && count(map) == 0 && count("unmap 0x10004f0") == 0 && count("unfetch 0x10004f0") == 0 &&
-           o.m.status(0).state == TargetState::Shown);
-}
-
 int main()
 {
     basics();
@@ -900,7 +856,6 @@ int main()
     confirmation();
     fresh_fetch_failed();
     map_again();
-    refresh_remap();
     kept_through_lock();
     stalled_fetch();
     preload();

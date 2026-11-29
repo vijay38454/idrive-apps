@@ -5477,49 +5477,6 @@ static void preload_stalls_no_reconnect()
     ok("preload stalls: the third wanted stall in a row reconnects", wanted_stalls == 3 && reconnects == 1);
 }
 
-/* A refresh's watch (RefreshMode): kRefreshWatchMs after a client's
- * resend one line tells the renderer's resource requests and whether the
- * slot's rows changed since the resend. */
-static void refresh_watch_line()
-{
-    Rig r;
-    r.m.set_refresh_mode(RefreshMode::Off);
-    r.m.want(0, true, false);
-    r.run(10);
-    r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);
-    r.m.on_shown(kMapScene, r.now);
-    r.rows(kMapSlot, 2, {{kMapScene, 1}});
-    r.run(100);
-    uint64_t seq = 0;
-    std::vector<std::string> lines;
-    cld::log_lines_since(&seq, &lines);
-    calls.clear();
-    const bool asked = r.m.resend(0);
-    r.run(10);
-    r.m.on_resource_request(kRenderer, 3, r.now);
-    r.m.on_resource_request(kRenderer, 2, r.now);
-    r.rows(kMapSlot, 2, {{kHmiMap, 3}, {kMapScene, 1}});
-    r.run(SlotManager::kRefreshWatchMs + 100);
-    lines.clear();
-    cld::log_lines_since(&seq, &lines);
-    /* The HMI's map parking behind ours sets off a refresh of its own
-     * (main7): the resend's watch line comes early, at that refresh, and
-     * the parked one's 3 s later. */
-    bool started = false, watched = false, parked = false, later = false;
-    for (const std::string &l : lines) {
-        started = started || l.find("target map: refresh off (a client's resend)") != std::string::npos;
-        watched = watched || (l.find("target map: refresh off +") != std::string::npos &&
-                              l.find(" ms: renderer resource requests 2 (5 resources); slot 0x100 rows changed: yes, "
-                                     "now ") != std::string::npos &&
-                              l.find("0x1000300") != std::string::npos);
-        parked = parked || l.find("target map: refresh off (the stock HMI's content parked behind ours)") !=
-                               std::string::npos;
-        later = later || l.find("target map: refresh off +3000 ms: renderer resource requests") != std::string::npos;
-    }
-    ok("refresh watch: the resend logged, and its resource requests and the changed rows, early at the parked refresh",
-       asked && started && watched && parked && later && calls_are(""));
-}
-
 /* main8: BMW's navigation waking (SlotManager::kWakeQuietMs). The car's
  * 18:36:00.328-02.949 sequence, offsets as logged: 0x1000300 fetch 1 -> 0
  * twice in slot 0x100 (no trigger), then NAVI_JV (...0004) and NAVI_HG
@@ -5584,16 +5541,13 @@ static void wake_republish()
         }
         const int at_fire = publishes();
         r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);   /* the KOMBI subscribes again */
-        r.run(SlotManager::kRefreshWatchMs);
-        const bool line = logged_has("target map: refresh republish (BMW's navigation woke, RAMSES participant "
-                                     "00000000-0000-0000-0000-000000000004 connected)");
-        bool watched = false;
-        for (const std::string &l : lines)
-            watched = watched || l.find("target map: refresh republish +3000 ms") != std::string::npos;
+        r.run(3000);
+        const bool line = logged_has("target map: BMW's navigation woke, RAMSES participant "
+                                     "00000000-0000-0000-0000-000000000004 connected: scene 0x10004f0 published "
+                                     "again in place, the slot kept");
         ok("wake: the car's 18:36 burst republishes the map once, 4 s after the first connect, after the last",
            at_fire == 1 && publishes() == 1 && at > last && at >= jv_at + SlotManager::kWakeMaxMs &&
-               at <= jv_at + SlotManager::kWakeMaxMs + 30 && t0 > 0 && r.m.refresh_mode() == RefreshMode::NewTex && line);
-        ok("wake: the +3000 ms watch line follows", watched);
+               at <= jv_at + SlotManager::kWakeMaxMs + 30 && t0 > 0 && line && r.state(0) == TargetState::Shown);
         /* Still shown, a second burst within 30 s. */
         r.run(5000);
         calls.clear();
@@ -5641,7 +5595,6 @@ static void wake_republish()
 
 int main()
 {
-    refresh_watch_line();
     wake_republish();
     incident_lines();
     refcount_and_linger();

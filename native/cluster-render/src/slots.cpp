@@ -49,28 +49,6 @@ const char *rendering_name(Rendering r)
     }
 }
 
-const char *refresh_mode_name(RefreshMode m)
-{
-    switch (m) {
-    case RefreshMode::Full: return "full";
-    case RefreshMode::NewTex: return "newtex";
-    case RefreshMode::Remap: return "remap";
-    case RefreshMode::Off: return "off";
-    default: return "republish";
-    }
-}
-
-bool parse_refresh_mode(const std::string &name, RefreshMode *m)
-{
-    for (RefreshMode r : {RefreshMode::Full, RefreshMode::NewTex, RefreshMode::Remap, RefreshMode::Republish,
-                          RefreshMode::Off})
-        if (name == refresh_mode_name(r)) {
-            *m = r;
-            return true;
-        }
-    return false;
-}
-
 const char *target_state_name(TargetState s)
 {
     switch (s) {
@@ -338,9 +316,6 @@ void SlotManager::follow(int64_t now_ms)
             t.box_ms = now_ms;
         /* Kept through a lock: the lock unmapped the box with ours. */
         const bool boxed = mapped || t.kept || (t.requested && t.box_ms >= 0 && now_ms - t.box_ms < kNotMappedMs);
-        /* The box newly mapped while the map is shown: refreshed (refresh_by()). */
-        if (boxed && !t.boxed && !small && lead >= 0 && refreshable(lead))
-            t_[lead].refresh_due |= kBoxMapped;
         if (boxed != t.boxed && !small)
             log_info("target %s: %s; slot 0x%llx %s", specs_[i].name.c_str(),
                      boxed                              ? "the box is mapped: held while the map is shown"
@@ -700,17 +675,6 @@ void SlotManager::drop_scene(int i)
     status_gen_++;
 }
 
-bool SlotManager::resend(int i)
-{
-    if (i < 0 || i >= (int)t_.size() || !specs_[i].follows.empty())
-        return false;
-    Target &t = t_[i];
-    if (!t.requested || !t.scene || t.kept || t.remap || t.status.state != TargetState::Shown)
-        return false;
-    t.resend_asked = true;
-    return true;
-}
-
 void SlotManager::republish(int i, const char *why, int64_t now_ms)
 {
     const TargetSpec &spec = specs_[i];
@@ -731,92 +695,11 @@ void SlotManager::republish(int i, const char *why, int64_t now_ms)
     wait(i, Holder::None, true, "scene: " + err, now_ms);
 }
 
-bool SlotManager::refreshable(int i) const
+bool SlotManager::wakeable(int i) const
 {
     const Target &t = t_[i];
     return specs_[i].follows.empty() && port_->available() && t.requested && t.scene && !t.kept && !t.remap &&
            t.status.state == TargetState::Shown;
-}
-
-std::string SlotManager::refresh_now()
-{
-    std::string names;
-    for (size_t i = 0; i < specs_.size(); i++)
-        if (refreshable((int)i)) {
-            t_[i].refresh_due |= kByHand;
-            names += (names.empty() ? "" : ",") + specs_[i].name;
-        }
-    return names;
-}
-
-void SlotManager::refresh_by(int i, int64_t now_ms)
-{
-    Target &t = t_[i];
-    if (t.box_later_ms >= 0 && now_ms >= t.box_later_ms) {
-        t.refresh_due |= kBoxLater;
-        t.box_later_ms = -1;
-    }
-    const unsigned due = t.refresh_due;
-    t.refresh_due = 0;
-    if (!due || !refreshable(i))
-        return;
-    /* At most once in kTriggerGapMs each; the box's second one goes with
-     * its first. */
-    auto gap = [&](int64_t *last, const char *why) {
-        if (*last >= 0 && now_ms - *last < kTriggerGapMs) {
-            log_info("target %s: no refresh (%s): the last one for it %lld ms ago", specs_[i].name.c_str(), why,
-                     (long long)(now_ms - *last));
-            return false;
-        }
-        *last = now_ms;
-        return true;
-    };
-    if ((due & kBoxMapped) && gap(&t.box_refresh_ms, "the stock HMI mapped its turn box")) {
-        refresh(i, "the stock HMI mapped its turn box", now_ms);
-        t.box_later_ms = now_ms + kBoxLaterMs;
-    }
-    if (due & kBoxLater)
-        refresh(i, "1500 ms after the stock HMI mapped its turn box", now_ms);
-    if ((due & kParked) && gap(&t.parked_refresh_ms, "the stock HMI's content parked behind ours"))
-        refresh(i, "the stock HMI's content parked behind ours", now_ms);
-    if (due & kByHand)
-        refresh(i, "by hand, refresh-now", now_ms);
-}
-
-void SlotManager::refresh(int i, const char *why, int64_t now_ms)
-{
-    refresh_in(i, why, refresh_mode_, false, now_ms);
-}
-
-void SlotManager::refresh_in(int i, const char *why, RefreshMode m, bool wake, int64_t now_ms)
-{
-    const TargetSpec &spec = specs_[i];
-    Target &t = t_[i];
-    if (t.refresh_ms >= 0)
-        refresh_watch(i, now_ms, true);
-    std::string what;
-    if (m == RefreshMode::Off) {
-        what = "nothing done (refresh-mode off)";
-    } else if (m == RefreshMode::Republish) {
-        republish(i, wake ? why : "a client asked for its scene whole again", now_ms);
-        what = "its scene unpublished and published again in place";
-    } else if (m == RefreshMode::Remap) {
-        what = port_->map_again(spec, now_ms) ? "map asked again, the fetch kept, no unmap"
-                                              : "the display port cannot map it again: nothing done";
-    } else {
-        const int n = scenes_->refresh(spec, m == RefreshMode::NewTex, now_ms);
-        char b[96];
-        std::snprintf(b, sizeof b, "%d video layer%s written whole at the next flush%s", n, n == 1 ? "" : "s",
-                      m == RefreshMode::NewTex ? ", into a new buffer" : "");
-        what = n ? b : "no video layer to write: nothing done";
-    }
-    log_info("target %s: refresh %s (%s): %s; watching %lld ms", spec.name.c_str(), refresh_mode_name(m), why,
-             what.c_str(), (long long)kRefreshWatchMs);
-    t.refresh_ms = now_ms;
-    t.refresh_as = m;
-    t.refresh_requests = t.refresh_resources = 0;
-    t.refresh_rows_changed = false;
-    t.refresh_rows = rows_text(spec.slot);
 }
 
 void SlotManager::on_participant(const std::string &guid, int64_t now_ms)
@@ -830,7 +713,7 @@ void SlotManager::on_participant(const std::string &guid, int64_t now_ms)
 void SlotManager::wake_event(int i, const std::string &why, int64_t now_ms)
 {
     Target &t = t_[i];
-    if (!specs_[i].take_over_stock || !refreshable(i) || !t.wanted)
+    if (!specs_[i].take_over_stock || !wakeable(i) || !t.wanted)
         return;
     if (t.wake_first_ms < 0) {
         t.wake_first_ms = now_ms;
@@ -847,7 +730,7 @@ void SlotManager::wake_by(int i, int64_t now_ms)
     if (t.wake_first_ms < 0)
         return;
     const TargetSpec &spec = specs_[i];
-    if (!refreshable(i) || !t.wanted) {
+    if (!wakeable(i) || !t.wanted) {
         log_info("target %s: no republish (BMW's navigation woke, %s): our map is %s, the slot stays BMW's",
                  spec.name.c_str(), t.wake_why.c_str(),
                  !t.wanted ? "no longer wanted (its client stopped or released it)"
@@ -863,27 +746,9 @@ void SlotManager::wake_by(int i, int64_t now_ms)
                  (long long)(now_ms - t.wake_done_ms));
     else {
         t.wake_done_ms = now_ms;
-        refresh_in(i, why.c_str(), RefreshMode::Republish, true, now_ms);
+        republish(i, why.c_str(), now_ms);
     }
     t.wake_first_ms = t.wake_last_ms = -1;
-}
-
-void SlotManager::refresh_watch(int i, int64_t now_ms, bool early)
-{
-    Target &t = t_[i];
-    if (t.refresh_ms < 0 || (!early && now_ms - t.refresh_ms < kRefreshWatchMs))
-        return;
-    const TargetSpec &spec = specs_[i];
-    char req[96];
-    if (t.refresh_requests || console_live(now_ms))
-        std::snprintf(req, sizeof req, "%u (%u resources)", t.refresh_requests, t.refresh_resources);
-    else
-        std::snprintf(req, sizeof req, "not observable (renderer console quiet)");
-    log_info("target %s: refresh %s +%lld ms: renderer resource requests %s; slot 0x%llx rows changed: %s%s",
-             spec.name.c_str(), refresh_mode_name(t.refresh_as), (long long)(now_ms - t.refresh_ms), req,
-             (unsigned long long)spec.slot, t.refresh_rows_changed ? "yes, now " : "no",
-             t.refresh_rows_changed ? rows_text(spec.slot).c_str() : "");
-    t.refresh_ms = -1;
 }
 
 void SlotManager::unpublish_all()
@@ -1753,10 +1618,6 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
             status_gen_++;
         dst.swap(kv.second);
     }
-    /* A refresh's watch: the slot's rows against those at the refresh. */
-    for (size_t i = 0; i < specs_.size(); i++)
-        if (t_[i].refresh_ms >= 0 && rows.count(specs_[i].slot) && rows_text(specs_[i].slot) != t_[i].refresh_rows)
-            t_[i].refresh_rows_changed = true;
     for (const auto &mv : moves)
         move_hold(mv.first, mv.second.first, mv.second.second, now_ms);
     /* A hold's contents ahead of ours: joined while it acquires, left once
@@ -1774,10 +1635,6 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
             a = mapped ? std::next(a) : t_[i].ahead.erase(a);
         }
     }
-    /* Parked behind ours while it is shown: refreshed (refresh_by()). */
-    for (const Parked &p : parked)
-        if (named(p.target) && refreshable(p.target))
-            t_[p.target].refresh_due |= kParked;
     for (const Parked &p : parked)
         log_info("target %s: the stock HMI's 0x%llx is mapped again, parked behind %s (map status 3, was %s); "
                  "ours 0x%llx; slot 0x%llx %s",
@@ -1995,15 +1852,8 @@ void SlotManager::tick(int64_t now_ms)
                 }
                 drop_scene(i);
             }
-        } else if (t.resend_asked && up && t.requested && t.scene && !t.kept && !t.remap &&
-                   t.status.state == TargetState::Shown) {
-            /* A client's resend: in place, never out of the slot (resend()) */
-            refresh(i, "a client's resend", now_ms);
         }
-        t.resend_asked = false;
-        refresh_by(i, now_ms);
         wake_by(i, now_ms);
-        refresh_watch(i, now_ms);
         const TargetState s = t.status.state;
 
         if (!up) {
@@ -2243,10 +2093,6 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
     }
     for (size_t i = 0; i < specs_.size(); i++) {
         const Target &t = t_[i];
-        if (t.refresh_ms >= 0)
-            at(t.refresh_ms + kRefreshWatchMs);
-        if (t.box_later_ms >= 0)
-            at(t.box_later_ms);
         if (t.wake_first_ms >= 0)
             at(std::min(t.wake_last_ms + kWakeQuietMs, t.wake_first_ms + kWakeMaxMs));
         if (t.kept) {
@@ -2489,15 +2335,6 @@ void SlotManager::on_renderer_gone(const std::string &guid, int64_t now_ms)
 
 void SlotManager::on_resource_request(const std::string &guid, unsigned resources, int64_t now_ms)
 {
-    /* A refresh's watch: any request of a renderer subscribed to the scene. */
-    for (size_t i = 0; i < specs_.size(); i++) {
-        Target &t = t_[i];
-        auto sc = subs_.find(specs_[i].scene_id);
-        if (t.refresh_ms < 0 || now_ms - t.refresh_ms > kRefreshWatchMs || sc == subs_.end() || !sc->second.count(guid))
-            continue;
-        t.refresh_requests++;
-        t.refresh_resources += resources;
-    }
     for (auto &kv : subs_) {
         auto sub = kv.second.find(guid);
         if (sub == kv.second.end() || sub->second.asked)

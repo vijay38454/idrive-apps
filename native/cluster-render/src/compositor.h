@@ -569,7 +569,6 @@ public:
     /* Charges the budget the scene's buffer bytes, layers' and assets', or
      * a file scene's files. */
     void resent(const TargetSpec &t, int64_t now_ms) override;
-    int refresh(const TargetSpec &t, bool new_buffer, int64_t now_ms) override;
     /* A scene content came or went since the target's scene was published. */
     bool stale(const TargetSpec &t) const override;
     /* The published file scene's content has another file since. */

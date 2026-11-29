@@ -531,12 +531,6 @@ public:
     /* The service's hello takes fonts and text layers (font(), text()). */
     bool takes_text() const { return text_; }
     bool takes_over_order() const { return over_order_; }
-    /* The service's hello takes resend(). */
-    bool takes_resend() const { return resend_; }
-    /* The target of video layer ref goes whole to the display's renderer
-     * again while it stays in its slot (PROTOCOL.md resend). False, nothing
-     * sent: not connected, the service does not take it, or no such layer. */
-    bool resend(uint32_t ref);
 
 private:
     struct Part {
@@ -702,7 +696,6 @@ private:
     bool scene_anim_ = false;       /* and a scene file's animation sequences played */
     bool text_ = false;             /* and fonts and text layers */
     bool over_order_ = false;       /* and a scene's over_order (overlay and alert layers above the file) */
-    bool resend_ = false;           /* and resend() */
     uint64_t parts_made_ = 0;
 };
 

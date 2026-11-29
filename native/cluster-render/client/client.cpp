@@ -173,7 +173,7 @@ void Client::disconnect(int64_t now_ms)
     }
     for (auto &kv : layers_)
         kv.second.sent = false;
-    repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = resend_ = false;
+    repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = false;
     shm_.clear();
     shm_due_.clear();
     if (cur_fd_ >= 0)
@@ -281,7 +281,6 @@ void Client::read_events()
             scene_anim_ = j["scene_anim"] == "1";
             text_ = j["text"] == "1";
             over_order_ = j["over_order"] == "1";
-            resend_ = j["resend"] == "1";
             ready_ = true;
             backoff_ = 0;
             /* after the layers, which went at connect */
@@ -1372,16 +1371,6 @@ bool Client::link(uint32_t ref, const std::string &uniform, uint32_t value, uint
         it->second.links.erase(std::make_pair(part, uniform));
     queue_for(ref, m);
     send_now();
-    return true;
-}
-
-bool Client::resend(uint32_t ref)
-{
-    if (!ready_ || !resend_ || !layers_.count(ref))
-        return false;
-    queue(json_object({{"op", json_quote("resend")}, {"ref", std::to_string(ref)}}));
-    if (fd_ >= 0)
-        write_out();
     return true;
 }
 

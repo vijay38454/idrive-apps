@@ -73,35 +73,6 @@ public:
     /* The cluster map layer's guide_hold. */
     void set_guide_hold(bool hold);
 
-    /* Auto re-offer: changes, the producer's count of SPSs that differ from
-     * the one before (VideoProducer::sps_changes). A new one while the
-     * cluster is on and its map shown has the renderer send the map's scene
-     * whole to the display again while it stays in its slot (MapFeed::resend,
-     * cluster-render's resend: its renderer subscribes again and gets the
-     * scene whole, every layer written whole, as after the off and on, with
-     * no release). The off and on left the slot empty for about 400 ms, and
-     * on the car (29 Nov, after a head-unit restart) the stock HMI mapped its
-     * own map there: shown, ours parked behind it, 16 s of take-overs. With a
-     * renderer without resend it does what the app's cluster off and on
-     * does, through the same follow(): the cluster's feed goes (its
-     * connection closes, the renderer releases the map target) and is made
-     * again kReofferGapMs later, the setting left on. The renderer holds a
-     * new request until the display confirms the release (SlotManager
-     * settled, at most kConfirmMs), but only of a release it has sent: it
-     * sends it at its next tick, up to 250 ms after the client goes while
-     * its targets are steady (Service, 256 ms on the car, confirmed about
-     * 350 ms after the off). A feed back before that keeps the target
-     * wanted and nothing is released; the gap leaves that tick a margin.
-     * At most once per kReofferEveryMs; never
-     * while the cluster is off. On the car, after a phone's stream changed
-     * (a new SPS, level 3.1 to 4.1) at a route's start the map stayed black
-     * until the app's off and on. */
-    static const int64_t kReofferGapMs = 600;
-    static const int64_t kReofferEveryMs = 30000;
-    void stream_changed(uint32_t changes, int64_t now_ms);
-    /* An auto re-offer has the cluster's feed down. */
-    bool reoffering() const { return reoffer_until_ms_ >= 0; }
-
     /* For poll(): each feed's renderer socket and scale-worker wakeup fd, appended. */
     size_t poll_fds(std::vector<pollfd> *fds) const;
     void poll(int64_t now_ms);
@@ -149,8 +120,6 @@ private:
     FeedConfig base_;
     unsigned hud_fps_;
     bool cluster_on_, hud_on_;
-    uint32_t sps_changes_ = 0;
-    int64_t reoffer_ms_ = -1, reoffer_until_ms_ = -1;   /* the last auto re-offer; its feed back at */
     std::unique_ptr<MapFeed> cluster_, hud_;
     std::vector<uint8_t> copy_;   /* a picture on its way from one feed to the other */
     uint64_t id_ = 0;   /* the newest frame's */

@@ -127,9 +127,8 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
 
 namespace {
 
-/* Sends request to the service and prints the text of its reply ev:
- * status (its targets and every client's layers), refresh_mode, refresh_now. */
-int ask(const cld::Config &cfg, const std::string &request, const std::string &ev)
+/* Prints the service's status: its targets and every client's layers. */
+int status(const cld::Config &cfg)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     struct sockaddr_un addr;
@@ -140,7 +139,7 @@ int ask(const cld::Config &cfg, const std::string &request, const std::string &e
         std::fprintf(stderr, "cluster-render: %s: %s\n", addr.sun_path, strerror(errno));
         return 1;
     }
-    const std::string m = cr::encode(cr::kJson, request);
+    const std::string m = cr::encode(cr::kJson, "{\"op\":\"status\"}");
     if (write(fd, m.data(), m.size()) != (ssize_t)m.size())
         return 1;
     std::string in;
@@ -156,21 +155,9 @@ int ask(const cld::Config &cfg, const std::string &request, const std::string &e
         bool bad = false;
         while (cr::next_message(in.data(), in.size(), &used, &type, &body, &len, &bad)) {
             cr::Json j;
-            if (type == cr::kJson && cr::parse_json(std::string(body, len), &j) && j["ev"] == ev) {
-                if (ev == "status")
-                    std::fputs(j["text"].c_str(), stdout);
-                else if (ev == "refresh_now" && j["targets"].empty())
-                    std::printf("refresh-now: no target shown, nothing done (refresh mode %s)\n", j["mode"].c_str());
-                else if (ev == "refresh_now")
-                    std::printf("refresh-now: refresh %s of target %s, at once (the log has the line)\n",
-                                j["mode"].c_str(), j["targets"].c_str());
-                else
-                    std::printf("refresh mode: %s\n", j["mode"].c_str());
+            if (type == cr::kJson && cr::parse_json(std::string(body, len), &j) && j["ev"] == "status") {
+                std::fputs(j["text"].c_str(), stdout);
                 return 0;
-            }
-            if (type == cr::kJson && cr::parse_json(std::string(body, len), &j) && j["ev"] == "error") {
-                std::fprintf(stderr, "cluster-render: %s\n", j["reason"].c_str());
-                return 1;
             }
             in.erase(0, used);
         }
@@ -229,19 +216,7 @@ int main(int argc, char **argv)
         return why.empty() ? start(cfg, argv) : serve_refused(cfg, why);
     }
     if (i + 1 == argc && !std::strcmp(argv[i], "status"))
-        return ask(cfg, "{\"op\":\"status\"}", "status");
-    /* What a client's resend does, live until the service restarts (slots.h RefreshMode) */
-    if ((i + 1 == argc || i + 2 == argc) && !std::strcmp(argv[i], "refresh-mode")) {
-        const std::string mode = i + 2 == argc ? argv[i + 1] : "";
-        if (mode.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos) {
-            std::fprintf(stderr, "cluster-render: unknown mode %s\n", mode.c_str());
-            return 2;
-        }
-        return ask(cfg, "{\"op\":\"refresh_mode\",\"mode\":\"" + mode + "\"}", "refresh_mode");
-    }
-    /* The refresh mode run once on every shown target, by hand */
-    if (i + 1 == argc && !std::strcmp(argv[i], "refresh-now"))
-        return ask(cfg, "{\"op\":\"refresh_now\"}", "refresh_now");
-    std::fprintf(stderr, "usage: cluster-render [-c FILE] [-s key=value]... [status | refresh-mode [full|newtex|remap|republish|off] | refresh-now]\n");
+        return status(cfg);
+    std::fprintf(stderr, "usage: cluster-render [-c FILE] [-s key=value]... [status]\n");
     return 2;
 }

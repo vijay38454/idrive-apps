@@ -361,26 +361,6 @@ struct SlotInfo {
     uint32_t map_status = 0;  /* 0 unmapped, 1 foreground, 2 background, 3 invisible */
 };
 
-/* What a client's resend (SlotManager::resend) does, chosen live
- * (`cluster-render refresh-mode NAME`, PROTOCOL.md "refresh_mode"); none
- * but republish takes the scene from the display, its fetch or its slot:
- * - full: every video layer of the target writes the picture it holds
- *   whole again into the same buffer (one whole setData), in its next
- *   flush;
- * - newtex: the same picture written whole into a new buffer, its quads
- *   pointed at it in that flush; the old buffer goes kRetireMs later, so
- *   until the new one is drawn the last picture stays;
- * - remap: the display asked to map the shown scene into its slot again,
- *   no unmap, no unfetch (Port::map_again);
- * - republish: the scene unpublished and published again in place
- *   (SlotManager::republish), the behaviour before; for comparison;
- * - off: nothing at all (logged and watched as the others), for a car test
- *   of whether the freeze comes without any refresh. */
-enum class RefreshMode { Full, NewTex, Remap, Republish, Off };
-const char *refresh_mode_name(RefreshMode m);
-/* False for a name that is none of the above. */
-bool parse_refresh_mode(const std::string &name, RefreshMode *m);
-
 /* Why a request was not granted. */
 enum class Refusal {
     Busy,         /* the slot is held: E_DCSM_PRIOTOOLOW, E_DCSM_CONTENT_ALREADYMAPPED */
@@ -428,11 +408,6 @@ public:
      * remap(). No answer is awaited. False, nothing sent: it is not
      * fetched; the slot manager releases it. */
     virtual bool unmap(const TargetSpec &) { return false; }
-    /* Ask the display to map t's shown scene into its slot again, with its
-     * fetch kept and no unmap first (RefreshMode::Remap). No answer is
-     * awaited and nothing of the target changes: a refusal is logged only.
-     * False, nothing sent: not shown, or the port cannot. */
-    virtual bool map_again(const TargetSpec &, int64_t) { return false; }
     /* Called on every tick while request(t) is unanswered and not given up. True: the
      * display accepted the request and only its showing is outstanding (a
      * display that is still starting accepts a map and shows nothing); the
@@ -470,11 +445,6 @@ public:
     /* The display took t's published scene again (parked or shown): the
      * renderer that subscribed to it at the fetch got it whole. */
     virtual void resent(const TargetSpec &, int64_t) {}
-    /* RefreshMode full (new_buffer false) or newtex (true): every video
-     * layer t draws writes its picture whole again at its next stage(),
-     * into a new buffer for newtex. The number of layers that will; 0:
-     * none, nothing done. */
-    virtual int refresh(const TargetSpec &, bool, int64_t) { return 0; }
     /* t's published scene is not the one its content needs any more (a
      * scene file came or went, compositor.h): the slot manager takes it
      * down and publishes it again, at once while the target is wanted or
@@ -555,7 +525,7 @@ public:
      * again in place (republish()) is our own resend's doing, not the
      * upload: no evidence for the governor, nor the remembered ceiling. On
      * the car (2026-11-29 17:20:57) the KOMBI removed the map 27 ms after a
-     * client's resend; real removals came minutes after the cap changed. */
+     * republish; real removals came minutes after the cap changed. */
     static const int64_t kOwnResendMs = 2000;
     /* On the car the fetches the KOMBI failed after removing a shown scene
      * did so 85-360 ms after the request; its answers to requests alone took
@@ -645,41 +615,6 @@ public:
      * kept target released (Kept through a lock), every loaded one released
      * and loaded again on the ladder (Preload). */
     void drop_kept(const char *why, int64_t now_ms);
-    /* A client's resend (PROTOCOL.md): the shown target's picture goes to
-     * the display again without leaving its slot, at the next tick, as the
-     * refresh mode says (RefreshMode). With republish the scene is
-     * unpublished and published again in place, its renderer's
-     * subscription awaited as after a showing. Each refresh is logged with
-     * its mode, and kRefreshWatchMs later what followed it: the renderer's
-     * resource requests, and whether the slot's rows changed. A release and a
-     * new request would leave the slot empty for the release's confirmation
-     * and the fetch, about 400 ms on the car, and the stock HMI maps its own
-     * content there in that time (29 Nov, after a head-unit restart: its
-     * map shown, ours parked behind it and taken over six times, 16 s).
-     * False, nothing done: the target is not shown (requested, published,
-     * not kept or re-mapping), or it is a hold. */
-    bool resend(int target);
-    static const int64_t kRefreshWatchMs = 3000;
-    /* The refresh of a shown target (not a hold) set off by the stock HMI,
-     * at the next tick, as the refresh mode says, each logged with what set
-     * it off (car, 2026-11-29 18:10:09: the first Apple/Google route after
-     * a head-unit start, our map blank 1-2 s after the HMI maps its turn
-     * box; its 0x1000300 parked behind ours only after that):
-     * - the box mapped: a hold's box newly mapped ("the box is mapped") while
-     *   the target the hold follows is shown, and kBoxLaterMs after it;
-     * - parked: the stock HMI's content newly parked behind ours in the
-     *   target's own slot (take_over_stock) while it is shown.
-     * Each at most once in kTriggerGapMs (the second of the box's counted
-     * apart). None releases, unmaps or unfetches; only the republish mode
-     * publishes the scene again. A client's resend and refresh_now are not
-     * limited. */
-    static const int64_t kBoxLaterMs = 1500;
-    static const int64_t kTriggerGapMs = 5000;
-    /* `cluster-render refresh-now`: every shown target (not a hold)
-     * refreshed once at the next tick, as the refresh mode says. Their
-     * names, comma-separated; empty: none shown, nothing done. */
-    std::string refresh_now();
-    void set_refresh_mode(RefreshMode m) { refresh_mode_ = m; }
 
     /* BMW's own navigation waking (car, 2026-11-29 18:35:58-18:36:03, the
      * first Apple/Google route change after a head-unit start): CarPlay
@@ -693,12 +628,11 @@ public:
      * no blank (18:29:35), so it sets nothing off. So, while a target that
      * takes over the stock HMI's slot (take_over_stock) is shown and
      * wanted, a participant connecting (on_participant) opens a wake burst,
-     * and its scene is republished once, whatever the refresh mode, when
-     * kWakeQuietMs passes with no further connect, or kWakeMaxMs after the
-     * first, at most once in kWakeGapMs: 18:36:06.346 there, after both
-     * connects and the hand-back. A burst is dropped, logged, when the
-     * target is not shown or nothing wants it (the phone gone: BMW's map
-     * keeps the slot). */
+     * and its scene is republished once when kWakeQuietMs passes with no
+     * further connect, or kWakeMaxMs after the first, at most once in
+     * kWakeGapMs: 18:36:06.346 there, after both connects and the
+     * hand-back. A burst is dropped, logged, when the target is not shown
+     * or nothing wants it (the phone gone: BMW's map keeps the slot). */
     static const int64_t kWakeQuietMs = 3500;
     static const int64_t kWakeMaxMs = 4000;
     static const int64_t kWakeGapMs = 30000;
@@ -706,7 +640,6 @@ public:
      * newParticipantHasConnected); a renderer that ever subscribed to one
      * of our scenes (the KOMBI reconnecting) is not one. */
     void on_participant(const std::string &guid, int64_t now_ms);
-    RefreshMode refresh_mode() const { return refresh_mode_; }
 
     void tick(int64_t now_ms);
 
@@ -808,27 +741,12 @@ private:
         bool first_show = false;     /* requested and not shown since: its showing is a mapping event */
         bool scene = false;          /* published */
         bool resend_due = false;     /* asked for again warm: its resend is charged when the display takes it */
-        bool resend_asked = false;   /* a client's resend, done at the next tick */
         int64_t scene_ms = 0;        /* when it was published */
-        int64_t republished_ms = -1; /* when published again in place (republish()); -1: never */
-        /* The last refresh (refresh()) is watched until then; -1: none.
-         * What followed it: the renderer's resource requests (lines, and
-         * resources they named), and the slot's rows as at the refresh. */
-        int64_t refresh_ms = -1;
-        RefreshMode refresh_as = RefreshMode::Republish;
-        unsigned refresh_requests = 0, refresh_resources = 0;
-        bool refresh_rows_changed = false;
-        std::string refresh_rows;
-        /* Refreshes due at the next tick (refresh_by(), Trigger bits), the
-         * box's second one at box_later_ms (-1: none), and when the box's
-         * and the parking last refreshed (-1: never). */
-        unsigned refresh_due = 0;
-        int64_t box_later_ms = -1;
-        int64_t box_refresh_ms = -1, parked_refresh_ms = -1;
         /* The wake burst (kWakeQuietMs): its first and last event (-1:
          * none open), what opened it, and the last republish it made. */
         int64_t wake_first_ms = -1, wake_last_ms = -1, wake_done_ms = -1;
         std::string wake_why;
+        int64_t republished_ms = -1; /* when published again in place (republish()); -1: never */
         int fresh_retries = 0;       /* fetch failures since, asked again after kFreshRetryMs */
         bool fresh_retry = false;    /* the next request may go kFreshRetryMs after the last */
         int64_t shown_ms = 0;        /* the display showed it */
@@ -966,23 +884,12 @@ private:
      * target kept requested; refused, it waits on the ladder. why: the
      * log's reason. */
     void republish(int i, const char *why, int64_t now_ms);
-    /* A client's resend, as refresh_mode_ says; then its watch. */
-    void refresh(int i, const char *why, int64_t now_ms);
-    /* The same in mode m; wake: the wake's republish, logged with why. */
-    void refresh_in(int i, const char *why, RefreshMode m, bool wake, int64_t now_ms);
+    /* Shown, not kept or re-mapping: a wake's republish may go. */
+    bool wakeable(int i) const;
     /* A wake event for target i (on_participant). */
     void wake_event(int i, const std::string &why, int64_t now_ms);
     /* Target i's open wake burst, at its tick. */
     void wake_by(int i, int64_t now_ms);
-    /* The last refresh's watch line, due kRefreshWatchMs after it, or now
-     * (early) when another refresh comes first. */
-    void refresh_watch(int i, int64_t now_ms, bool early = false);
-    /* What sets a refresh off besides a client's resend (kTriggerGapMs). */
-    enum Trigger : unsigned { kBoxMapped = 1, kBoxLater = 2, kParked = 4, kByHand = 8 };
-    /* Shown, not kept or re-mapping: a resend or a refresh may go. */
-    bool refreshable(int i) const;
-    /* The due refreshes of target i, at its tick. */
-    void refresh_by(int i, int64_t now_ms);
     /* The last release of the target's scene id is confirmed by the display
      * and its renderer has unsubscribed, or neither is awaited any longer. */
     bool settled(int i, int64_t now_ms) const;
@@ -1108,9 +1015,6 @@ private:
     /* Why the next loss of a shown target is, when its state does not say. */
     std::string loss_hint_;
     uint64_t status_gen_ = 0;
-    /* newtex: the in-place way that touches the renderer most without a
-     * map request (README "Refresh modes"). */
-    RefreshMode refresh_mode_ = RefreshMode::NewTex;
 };
 
 }  // namespace crs

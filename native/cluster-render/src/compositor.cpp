@@ -2664,21 +2664,6 @@ void Compositor::resent(const TargetSpec &spec, int64_t now_ms)
              spec.name.c_str(), (unsigned long long)(bytes / 1024));
 }
 
-int Compositor::refresh(const TargetSpec &spec, bool new_buffer, int64_t)
-{
-    const int ti = slots_->index(spec.name);
-    if (ti < 0)
-        return 0;
-    int n = 0;
-    for (auto &kv : layers_)
-        if (kv.second.layer->target() == ti && !kv.second.composited &&
-            kv.second.layer->layer_kind() == LayerKind::Video)
-            n += static_cast<VideoLayer *>(kv.second.layer.get())->refresh(new_buffer);
-    if (targets_[ti].composite)
-        n += targets_[ti].composite->refresh(new_buffer);
-    return n;
-}
-
 bool Compositor::holds(const Target &t) const
 {
     if (t.composite && t.composite->attached() && t.composite->holds_flush())

@@ -161,10 +161,6 @@ public:
      * first picture after it is wanted again comes whole, even when it is
      * the last one again, and counts as a change. */
     void set_pictures(bool on);
-    /* SPSs so far that differ from the one before them (not the stream's
-     * first): the phone's stream changed (MapFeeds::stream_changed). Any
-     * thread. */
-    uint32_t sps_changes() const { return sps_changes_.load(); }
     /* Pictures at most fps a second from now on (picture_rate; 0: every
      * frame), in place of VideoConfig::picture_fps. Main thread. */
     void set_picture_fps(unsigned fps);
@@ -302,7 +298,6 @@ private:
     int64_t feed_now_ms_ = 0;        /* monotonic ms cached for the current batch/call */
     int64_t au_last_us_ = -1;        /* the open RTP access unit's last packet's arrival */
     SpsLog sps_log_;
-    std::atomic<uint32_t> sps_changes_{0};
     GapSettler gaps_;
     std::vector<PendingLog> pending_logs_;
     mutable std::mutex stats_mutex_; /* leaf lock for probe_report() snapshot */

@@ -615,8 +615,9 @@ static void guide_removal_keeps_cap()
         std::printf("cleanup failed\n");
 }
 
-/* Car, 2026-11-29 17:20:57: a client's resend publishes the map again in
- * place and the KOMBI removes it 27 ms later. Our own doing: no evidence,
+/* Car, 2026-11-29 17:20:57 and 19:56:10: our republish publishes the map
+ * again in place (here the wake's, on_participant) and the KOMBI removes it
+ * 27 ms later. Our own doing: no evidence,
  * the remembered 3000 and its clean runs untouched. A removal with no
  * resend before it is still counted. */
 static void own_resend_not_counted()
@@ -631,7 +632,6 @@ static void own_resend_not_counted()
         r.sc.ceiling.path = file;
         r.sc.targets[0].linger_ms = 0;
         r.start();
-        r.svc->slots().set_refresh_mode(RefreshMode::Republish);   /* the mode this car log came from */
         cr::Client a("waze", r.path);
         r.clients = {&a};
         r.pump(50);
@@ -641,12 +641,13 @@ static void own_resend_not_counted()
         const uint32_t map = show_map(r, a, lo);
         r.pump(4000);
         Governor &gov = r.svc->compositor().governor();
-        const bool shown = r.svc->slots().status(0).state == TargetState::Shown && a.takes_resend();
+        const bool shown = r.svc->slots().status(0).state == TargetState::Shown && map != 0;
         uint64_t seq = 0;
         std::vector<std::string> lines;
         cld::log_lines_since(&seq, &lines);
-        const bool asked = a.resend(map);
-        r.pump(10);
+        /* BMW's navigation waking: our republish (SlotManager::on_participant) */
+        r.svc->slots().on_participant("00000000-0000-0000-0000-000000000004", r.now);
+        r.pump(SlotManager::kWakeMaxMs + 10);
         gov.activity(r.now);
         r.pump(25);
         gov.activity(r.now);
@@ -662,7 +663,7 @@ static void own_resend_not_counted()
         CeilingRecord rec;
         const bool kept = parse_ceiling(slurp_file(file), &rec) && rec.ceiling_kb == 3000 && rec.clean == 1;
         ok("removed 27 ms after our own resend: not counted, the remembered 3000 and its clean runs kept",
-           shown && asked && resent && plain && kept && gov.removal_level() == 0 && gov.cap() == 3000u * 1024);
+           shown && resent && plain && kept && gov.removal_level() == 0 && gov.cap() == 3000u * 1024);
         r.pump(10000);
         r.port.stock_unmap(0x100, 0x01000300);
         r.pump(10000);
@@ -676,104 +677,6 @@ static void own_resend_not_counted()
     }
     if (std::system(("rm -rf " + dir).c_str()) != 0)
         std::printf("cleanup failed\n");
-}
-
-/* Car, 2026-11-29 18:10:09, "Hide BMW's turn box" off: the stock HMI maps
- * its turn box while our map is shown, and 1-2 s later our map is blank;
- * its 0x1000300 parks behind ours again only after that. The refresh mode
- * runs at the box's mapping and 1500 ms after, and when the HMI's map parks
- * behind ours, each at most once in 5 s; refresh-now runs it once. None
- * releases, asks for the slot again or publishes the scene again. */
-static void stock_triggers_refresh()
-{
-    Rig r;
-    hold_rig(r);
-    r.port.stock_unmap(0x105, kBox);   /* no route yet: no box */
-    cr::Client a("waze", r.path);
-    r.clients = {&a};
-    r.pump(50);
-    cr::LayerOptions lo;
-    lo.target = "map";
-    lo.contend = true;
-    lo.guide_hold = false;
-    uint64_t seq = 0;
-    std::vector<std::string> lines;
-    cld::log_lines_since(&seq, &lines);   /* the tests' before */
-    show_map(r, a, lo);
-    r.pump(4000);
-    int republished = 0;
-    auto since = [&]() {
-        lines.clear();
-        cld::log_lines_since(&seq, &lines);
-        for (const std::string &l : lines)
-            republished += l.find("published again in place") != std::string::npos;
-    };
-    auto count = [&](const std::string &what) {
-        int n = 0;
-        for (const std::string &l : lines)
-            n += l.find(what) != std::string::npos &&
-                 (what != "target map: refresh " || l.find("; watching") != std::string::npos);
-        return n;
-    };
-    since();
-    const int first_show = count("target map: refresh ");
-    const bool shown = r.svc->slots().status(0).state == TargetState::Shown;
-    const int requests = r.port.requests, releases = r.port.releases;
-
-    r.port.stock_map(0x105, kBox);   /* the route starts: BMW's turn box */
-    r.pump(100);
-    since();
-    const bool at_box =
-        count("target map: refresh newtex (the stock HMI mapped its turn box): 1 video layer written whole") == 1 &&
-        count("target map: refresh ") == 1;
-    r.pump(1500);
-    since();
-    const bool later = count("target map: refresh newtex (1500 ms after the stock HMI mapped its turn box): 1 video "
-                             "layer written whole") == 1 &&
-                       count("target map: refresh ") == 1;
-    ok("the box mapped while the map is shown: refreshed (newtex) at once and 1500 ms after, nothing before",
-       shown && first_show == 0 && at_box && later);
-    r.port.stock_unmap(0x105, kBox);
-    r.pump(200);
-    r.port.stock_map(0x105, kBox);
-    r.pump(2000);
-    since();
-    ok("the box mapped again within 5 s: no refresh", count("target map: refresh ") == 0 &&
-                                                          count("target map: no refresh (the stock HMI mapped") == 1);
-
-    r.pump(4000);
-    r.port.stock_unmap(0x100, kHmiMap);
-    r.pump(100);
-    r.port.stock_map(0x100, kHmiMap);   /* parked behind ours */
-    r.pump(100);
-    const SlotInfo *hmi = r.port.row(0x100, kHmiMap);
-    since();
-    const bool parked =
-        hmi && hmi->map_status == 3 &&
-        count("target map: refresh newtex (the stock HMI's content parked behind ours): 1 video layer") == 1 &&
-        count("target map: refresh ") == 1;
-    r.port.stock_unmap(0x100, kHmiMap);
-    r.pump(100);
-    r.port.stock_map(0x100, kHmiMap);
-    r.pump(2000);
-    since();
-    ok("the HMI's map parked behind ours: refreshed (newtex) once, not again within 5 s",
-       parked && count("target map: refresh ") == 0);
-
-    const std::string names = r.svc->slots().refresh_now();
-    r.pump(100);
-    since();
-    ok("refresh-now: the map refreshed once (newtex)",
-       names == "map" && count("target map: refresh newtex (by hand, refresh-now): 1 video layer") == 1 &&
-           count("target map: refresh ") == 1);
-    r.svc->slots().set_refresh_mode(RefreshMode::Remap);
-    r.svc->slots().refresh_now();
-    r.pump(100);
-    since();
-    ok("refresh-now in remap: run in the mode now in force", count("target map: refresh remap (by hand") == 1);
-    ok("none of them released, asked for the slot again or published the scene again",
-       r.port.requests == requests && r.port.releases == releases && republished == 0 &&
-           r.svc->slots().status(0).state == TargetState::Shown);
 }
 
 /* The KOMBI restarting: our mappings dropped and the display service gone,
@@ -4916,7 +4819,6 @@ int main()
     guide_hold_top_card();
     guide_removal_keeps_cap();
     own_resend_not_counted();
-    stock_triggers_refresh();
     hud_yield_choice();
     display_drops();
     repeats();

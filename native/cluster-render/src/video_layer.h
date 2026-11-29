@@ -127,19 +127,6 @@ public:
      * before, once this layer has written one, waits up to fresh_ms for a
      * newer one (PROTOCOL.md "fresh_ms"). Not for a composite's source. */
     void on_screen_again(int64_t now_ms);
-    /* A refresh (slots.h RefreshMode full, newtex): the newest picture is
-     * written whole again at the next stage() the frame clock and budget
-     * allow, as a scene's first write is, into the buffer the quad draws;
-     * with new_buffer into a new one that the quads point at in the same
-     * flush, the old one dropped with the first flush kRetireMs after that
-     * one went (a
-     * Texture2DBuffer goes with the scene, so the renderer asks for no
-     * resource to tell it was drawn). A failed flush points the quads back
-     * at the old buffer and keeps the refresh due. False, nothing done: not
-     * attached, a composite's source, or no frame yet. */
-    bool refresh(bool new_buffer);
-    static const int64_t kRetireMs = 3000;
-    uint64_t refreshes() const { return refreshes_; }
 
     bool ready(int64_t now_ms) const override;
     bool attach(Graph *g, int64_t now_ms, std::string *err) override;
@@ -262,7 +249,6 @@ private:
         Kind kind = Kind::None;
         bool fresh = false, whole = false, refine = false, was_shown = false, was_parked = false;
         bool packed = false;   /* an exact plan written as packed blocks (always_packed) */
-        int old_buf = 0;       /* refresh(true): the buffer the quads drew before this write */
         int next_bank = 0;
         size_t raw = 0, accepted = 0;
         int64_t offered_ms = 0;   /* when its frame was offered */
@@ -272,9 +258,6 @@ private:
     Stage stage_exact(int64_t now_ms, bool fresh);
     Stage stage_blocks(int64_t now_ms, bool fresh);
     bool ensure_block_resources();
-    /* refresh(true): a new buffer for the write staged now, the quads at it. */
-    bool renew_buffer();
-    bool point_at(int buf);
     size_t write_packed(const std::vector<crk::PixelRect> &rects, bool whole, bool fill, bool *written);
     void show_blocks(bool on);
     void drop_objects();
@@ -333,12 +316,6 @@ private:
     uint64_t hidden_tiles_ = 0, uncovers_ = 0, forced_ = 0;
     int64_t refine_due_ms_ = -1;
     Staged staged_;
-    /* refresh(): renew_ a new buffer for the next whole write; retired_buf_
-     * the one it replaced, dropped at retire_ms_. */
-    bool renew_ = false;
-    int retired_buf_ = 0;
-    int64_t retire_ms_ = -1;
-    uint64_t refreshes_ = 0;
 
     uint64_t age_ms_ = 0;   /* the sent frames' ages at their flush, summed */
     uint64_t sent_ = 0, same_ = 0, quiet_ = 0, superseded_ = 0, settled_ = 0, failed_ = 0, refused_ = 0,

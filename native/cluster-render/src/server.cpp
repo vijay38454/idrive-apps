@@ -948,7 +948,6 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"text", comp_->texts() ? "1" : "0"},
                                  {"scene_anim", comp_->sequences() ? "1" : "0"},
                                  {"over_order", "1"},
-                                 {"resend", offers_resend ? "1" : "0"},
 #ifdef __linux__
                                  {"shm_frames", "1"},
                                  {"bin_slot", "1"},
@@ -968,34 +967,6 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "status") {
         send(c, cr::json_object({{"ev", cr::json_quote("status")}, {"text", cr::json_quote(status_text(now_ms))}}));
-        return;
-    }
-    if (op == "refresh_mode") {
-        /* What a client's resend does (slots.h RefreshMode), live; no mode: as it is */
-        const std::string name = str(j, "mode");
-        RefreshMode m = slots_->refresh_mode();
-        if (!name.empty() && !parse_refresh_mode(name, &m)) {
-            error(c, op, 0, "unknown mode " + name + " (full, newtex, remap, republish, off)");
-            return;
-        }
-        if (!name.empty() && m != slots_->refresh_mode()) {
-            log_info("client %llu (%s): refresh mode %s, was %s", (unsigned long long)c.id, c.app.c_str(),
-                     refresh_mode_name(m), refresh_mode_name(slots_->refresh_mode()));
-            slots_->set_refresh_mode(m);
-        }
-        send(c, cr::json_object({{"ev", cr::json_quote("refresh_mode")},
-                                 {"mode", cr::json_quote(refresh_mode_name(slots_->refresh_mode()))}}));
-        return;
-    }
-    if (op == "refresh_now") {
-        /* `cluster-render refresh-now`: the refresh mode run once on every shown target */
-        const std::string names = slots_->refresh_now();
-        log_info("client %llu (%s): refresh-now (refresh mode %s): %s", (unsigned long long)c.id, c.app.c_str(),
-                 refresh_mode_name(slots_->refresh_mode()),
-                 names.empty() ? "no target shown, nothing done" : ("target " + names).c_str());
-        send(c, cr::json_object({{"ev", cr::json_quote("refresh_now")},
-                                 {"mode", cr::json_quote(refresh_mode_name(slots_->refresh_mode()))},
-                                 {"targets", cr::json_quote(names)}}));
         return;
     }
     if (op == "asset") {
@@ -1049,18 +1020,6 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "slot") {
         op_slot(c, ref, l, j, now_ms);
-        return;
-    }
-    if (op == "resend") {
-        /* The layer's target's scene whole to the renderer again, in its slot */
-        if (!l) {
-            error(c, op, ref, "no such layer");
-        } else if (!slots_->resend(l->target())) {
-            error(c, op, ref, "its target is not shown");
-        } else {
-            log_info("client %llu (%s): resend of target %s", (unsigned long long)c.id, c.app.c_str(),
-                     slots_->targets()[l->target()].name.c_str());
-        }
         return;
     }
     auto va = c.assets.find(ref);
@@ -2122,7 +2081,6 @@ std::string Server::format_status(int64_t now_ms, bool live) const
     s += line;
     if (ceiling_text)
         s += ceiling_text();
-    s += std::string("refresh mode: ") + refresh_mode_name(slots_->refresh_mode()) + "\n";
     if (!fps_requests_.empty())
         s += "others_fps: " + fps_requests_ + "\n";
     for (size_t t = 0; t < slots_->targets().size(); t++) {

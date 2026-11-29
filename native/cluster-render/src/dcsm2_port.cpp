@@ -173,20 +173,6 @@ bool Dcsm2Port::remap(const TargetSpec &t, int64_t now_ms)
     return true;
 }
 
-bool Dcsm2Port::map_again(const TargetSpec &t, int64_t now_ms)
-{
-    auto it = contents_.find(t.scene_id);
-    if (!up_ || it == contents_.end() || it->second.phase != Phase::Mapped || !it->second.fetched)
-        return false;
-    Content &c = it->second;
-    c.map_ms = now_ms;
-    maps_.push_back(t.scene_id);
-    wire_->map(t.scene_id, c.spec.content_class, c.spec.slot);
-    log_info("dcsm: content 0x%llx (target %s): mapped into slot 0x%llx again, shown, the fetch kept",
-             (unsigned long long)t.scene_id, t.name.c_str(), (unsigned long long)c.spec.slot);
-    return true;
-}
-
 void Dcsm2Port::take_over(const TargetSpec &, uint64_t content)
 {
     if (up_)
