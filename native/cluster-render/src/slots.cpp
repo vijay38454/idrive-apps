@@ -695,6 +695,7 @@ void SlotManager::republish(int i, const char *why, int64_t now_ms)
     scenes_->unpublish(spec);
     subs_[spec.scene_id] = Subscribers();   /* its renderer subscribes again */
     t.scene_ms = now_ms;
+    t.republished_ms = now_ms;
     status_gen_++;
     std::string err;
     if (scenes_->publish(spec, &err))
@@ -1461,6 +1462,11 @@ void SlotManager::removal_evidence(int i, const std::string &why, int64_t ms)
          * nothing about the upload budget (issue 281, car Test 5e). */
         log_info("target %s: %s (a hold's blank scene, nothing uploaded: the upload cap stays)",
                  specs_[i].name.c_str(), why.c_str());
+    else if (t_[i].republished_ms >= 0 && ms >= t_[i].republished_ms &&
+             ms - t_[i].republished_ms <= kOwnResendMs)
+        log_info("target %s: removed by the display %lld ms after our own resend: not counted against the upload "
+                 "limit",
+                 specs_[i].name.c_str(), (long long)(ms - t_[i].republished_ms));
     else if (on_evidence)
         on_evidence(Evidence::Removal, specs_[i].name + ": " + why, ms);
 }

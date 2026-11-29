@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The upload cap never goes below 5500 KB/s (`upload_floor_kb_per_s` is now
+5500, the same as `upload_kb_per_s`), and a lower ceiling remembered from
+earlier drives is no longer used: the file is removed at start. A shown map
+the cluster removes within 2 s of our own resend is not counted against the
+upload limit. Real removals are still logged as INCIDENT with the cap.
+
 A client can ask for its shown map to be sent whole to the cluster again
 while it stays in its slot (the `resend` op, hello `resend 1`): the scene
 is published again in place, never released, so BMW's own map cannot take

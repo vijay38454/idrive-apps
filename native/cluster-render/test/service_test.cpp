@@ -73,6 +73,7 @@
 #include <vector>
 
 #include "../kit/yuv_atlas.h"
+#include "../src/ceiling_memory.h"
 #include "../src/log.h"
 #include "../src/service.h"
 #include "cluster_render/client.h"
@@ -108,6 +109,14 @@ struct Events {
         };
     }
 };
+
+static std::string slurp_file(const std::string &path)
+{
+    std::ifstream in(path);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
 
 static int next_rig()
 {
@@ -601,6 +610,68 @@ static void guide_removal_keeps_cap()
         std::getline(in, first);
         ok("the shown map removed: the cap lowered to 5000 and remembered, as before",
            gov.cap() == 5000u * 1024 && first == "ceiling_kb 5000");
+    }
+    if (std::system(("rm -rf " + dir).c_str()) != 0)
+        std::printf("cleanup failed\n");
+}
+
+/* Car, 2026-11-29 17:20:57: a client's resend publishes the map again in
+ * place and the KOMBI removes it 27 ms later. Our own doing: no evidence,
+ * the remembered 3000 and its clean runs untouched. A removal with no
+ * resend before it is still counted. */
+static void own_resend_not_counted()
+{
+    char tmpl[] = "/tmp/crs-ceiling.XXXXXX";
+    const std::string dir = mkdtemp(tmpl) ? tmpl : "/tmp";
+    const std::string file = dir + "/upload-ceiling";
+    { std::ofstream(file) << "ceiling_kb 3000\nclean_runs 1\n"; }
+    {
+        Rig r(5500 * 1024);
+        r.sc.budget.floor_bps = 2000 * 1024;
+        r.sc.ceiling.path = file;
+        r.sc.targets[0].linger_ms = 0;
+        r.start();
+        cr::Client a("waze", r.path);
+        r.clients = {&a};
+        r.pump(50);
+        cr::LayerOptions lo;
+        lo.target = "map";
+        lo.contend = true;
+        const uint32_t map = show_map(r, a, lo);
+        r.pump(4000);
+        Governor &gov = r.svc->compositor().governor();
+        const bool shown = r.svc->slots().status(0).state == TargetState::Shown && a.takes_resend();
+        uint64_t seq = 0;
+        std::vector<std::string> lines;
+        cld::log_lines_since(&seq, &lines);
+        const bool asked = a.resend(map);
+        r.pump(10);
+        gov.activity(r.now);
+        r.pump(25);
+        gov.activity(r.now);
+        r.svc->slots().on_lost(0x010004f0, "fetch removed", r.now);
+        r.pump(1100);
+        lines.clear();
+        cld::log_lines_since(&seq, &lines);
+        bool resent = false, plain = false;
+        for (const std::string &l : lines) {
+            resent = resent || l.find("published again in place") != std::string::npos;
+            plain = plain || l.find("target map: removed by the display") != std::string::npos;
+        }
+        CeilingRecord rec;
+        const bool kept = parse_ceiling(slurp_file(file), &rec) && rec.ceiling_kb == 3000 && rec.clean == 1;
+        ok("removed 27 ms after our own resend: not counted, the remembered 3000 and its clean runs kept",
+           shown && asked && resent && plain && kept && gov.removal_level() == 0 && gov.cap() == 3000u * 1024);
+        r.pump(10000);
+        r.port.stock_unmap(0x100, 0x01000300);
+        r.pump(10000);
+        const bool again = r.svc->slots().status(0).state == TargetState::Shown;
+        gov.activity(r.now);
+        r.svc->slots().on_lost(0x010004f0, "fetch removed", r.now);
+        r.pump(1100);
+        const bool lowered = parse_ceiling(slurp_file(file), &rec) && rec.ceiling_kb == 2500 && rec.clean == 0;
+        ok("a removal with no resend before it: counted, 2500 remembered, as before", again && lowered);
+        r.svc.reset();
     }
     if (std::system(("rm -rf " + dir).c_str()) != 0)
         std::printf("cleanup failed\n");
@@ -4745,6 +4816,7 @@ int main()
     guide_hold_choice();
     guide_hold_top_card();
     guide_removal_keeps_cap();
+    own_resend_not_counted();
     hud_yield_choice();
     display_drops();
     repeats();

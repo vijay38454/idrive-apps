@@ -182,7 +182,8 @@ within one budget (`src/governor.h`, `kit/upload_pacer.h`):
 - The cap starts at the ceiling: `upload_kb_per_s` (5500 KB/s), or the
   remembered ceiling below it. When the link shows congestion (a shown
   scene removed, heartbeat replies stalling, refused or slow flushes) it
-  steps down by 500 KB/s, to 2000 KB/s at the least, and recovers slowly, up
+  steps down by 500 KB/s, to `upload_floor_kb_per_s` at the least (5500
+  since 2026-11-29: the cap never goes below the ceiling), and recovers slowly, up
   to the ceiling. A shown scene the KOMBI removes while the cap is above
   4000 KB/s lowers the ceiling for the rest of the drive. Clients get a
   `budget` event when the cap changes.
@@ -193,7 +194,10 @@ within one budget (`src/governor.h`, `kit/upload_pacer.h`):
   tries one step higher, and keeps it if that drive is clean; a removal
   there keeps the old ceiling and starts the count over. A firmware update
   or another KOMBI variant forgets it. `upload_kb_per_s` set in the local
-  conf is the ceiling, and the remembered one is not used.
+  conf is the ceiling, and the remembered one is not used. With the floor
+  at 5500 nothing lower is remembered, and a remembered value below the
+  floor is read as the floor (at 5500: the file removed). A shown scene the
+  KOMBI removes within 2 s of our own resend in place is not counted.
 - **What the log keeps.** One `INCIDENT` line each time a shown target is
   lost (why, the cap and ceiling, how long it was shown) and when it is
   back (put back after a lock, asked for in full, or shown again by the

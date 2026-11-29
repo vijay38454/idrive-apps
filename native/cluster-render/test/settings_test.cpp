@@ -129,6 +129,14 @@ static bool refused(cld::Config *c, const std::string &pair)
     return !c->set_pair(pair, &err) && starts(err, "unknown setting ");
 }
 
+/* The shipped upload floor is the ceiling (owner, 2026-11-29). */
+static void upload_floor()
+{
+    cld::Config c = base();
+    ok("upload_floor_kb_per_s defaults to upload_kb_per_s, 5500",
+       c.num("upload_floor_kb_per_s") == 5500 && c.num("upload_kb_per_s") == 5500);
+}
+
 int main()
 {
     char tmpl[] = "/tmp/settings_test.XXXXXX";
@@ -346,6 +354,7 @@ int main()
         ok("a symlink: skipped", r == 0 && report.size() == 1 && report[0] == "skipped " + dir + "/a/50-test.conf: a symlink" &&
                                      c.values() == before);
     }
+    upload_floor();
 
     const int removed = std::system(("rm -rf " + dir).c_str());
     (void)removed;

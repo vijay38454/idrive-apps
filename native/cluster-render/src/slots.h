@@ -521,6 +521,12 @@ public:
     static const int64_t kFreshRetryMs = 250;
     static const int kFreshRetries = 3;
     static const int64_t kRemovalWaitMs = 2000;
+    /* A shown scene the display removes this soon after we published it
+     * again in place (republish()) is our own resend's doing, not the
+     * upload: no evidence for the governor, nor the remembered ceiling. On
+     * the car (2026-11-29 17:20:57) the KOMBI removed the map 27 ms after a
+     * client's resend; real removals came minutes after the cap changed. */
+    static const int64_t kOwnResendMs = 2000;
     /* On the car the fetches the KOMBI failed after removing a shown scene
      * did so 85-360 ms after the request; its answers to requests alone took
      * up to 290 ms. */
@@ -723,6 +729,7 @@ private:
         bool resend_due = false;     /* asked for again warm: its resend is charged when the display takes it */
         bool resend_asked = false;   /* a client's resend, done at the next tick */
         int64_t scene_ms = 0;        /* when it was published */
+        int64_t republished_ms = -1; /* when published again in place (republish()); -1: never */
         int fresh_retries = 0;       /* fetch failures since, asked again after kFreshRetryMs */
         bool fresh_retry = false;    /* the next request may go kFreshRetryMs after the last */
         int64_t shown_ms = 0;        /* the display showed it */

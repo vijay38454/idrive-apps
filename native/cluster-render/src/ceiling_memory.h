@@ -22,7 +22,9 @@
  *     again. A car whose cluster takes no more than the remembered level
  *     loses the map on at most one run in kCleanRuns + 1.
  *   - The run starts at the remembered ceiling or the probe, never above
- *     upload_kb_per_s nor below the floor. Reaching upload_kb_per_s removes
+ *     upload_kb_per_s nor below the floor. A remembered ceiling below the
+ *     floor is read as the floor and written so (at upload_kb_per_s: the
+ *     file removed); with the floor there nothing lower is remembered. Reaching upload_kb_per_s removes
  *     the file: nothing is remembered.
  *   - Another firmware or KOMBI variant than the file names (an update, a
  *     cluster swap) drops it. A value that cannot be read is not compared.

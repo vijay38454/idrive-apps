@@ -193,6 +193,15 @@ CeilingMemory::CeilingMemory(const CeilingSettings &s) : s_(s), start_kb_(s.max_
         rec_.firmware = s_.firmware;
     if (!s_.kombi.empty())
         rec_.kombi = s_.kombi;
+    if (rec_.ceiling_kb && rec_.ceiling_kb < s_.floor_kb) {
+        /* Below the floor (one lowered before the floor was raised): never
+         * used; read as the floor and written so. */
+        log_info("upload: remembered ceiling %llu KB/s is below the floor %llu: read as %llu",
+                 (unsigned long long)rec_.ceiling_kb, (unsigned long long)s_.floor_kb,
+                 (unsigned long long)std::min(s_.floor_kb, s_.max_kb));
+        rec_.ceiling_kb = s_.floor_kb >= s_.max_kb ? 0 : s_.floor_kb;
+        save("below the floor");
+    }
     if (!rec_.ceiling_kb) {
         log_info("upload: no remembered ceiling (firmware %s, KOMBI variant %s)", or_unknown(s_.firmware),
                  or_unknown(s_.kombi));
@@ -224,8 +233,8 @@ void CeilingMemory::update(int64_t shown_ms, uint64_t removal_kb)
             rec_.ceiling_kb ? std::max(s_.floor_kb, std::min(rec_.ceiling_kb, s_.max_kb)) : s_.max_kb;
         const uint64_t to =
             std::min(was, removal_kb > s_.floor_kb + s_.step_kb ? removal_kb - s_.step_kb : s_.floor_kb);
-        if (to == rec_.ceiling_kb && rec_.clean == 0)
-            return;
+        if ((to == rec_.ceiling_kb && rec_.clean == 0) || to >= s_.max_kb)
+            return;   /* nothing lower to remember: the floor is upload_kb_per_s */
         log_warn("upload: remembered ceiling %llu KB/s (was %llu), clean runs 0 of %d: the display removed a "
                  "shown scene at %llu",
                  (unsigned long long)to, (unsigned long long)was, kCleanRuns, (unsigned long long)removal_kb);

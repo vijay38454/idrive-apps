@@ -242,6 +242,28 @@ static void malformed()
                                           back.clean == 2 && back.firmware == "a b" && back.kombi == "7");
 }
 
+/* The floor at upload_kb_per_s (owner, 2026-11-29): a removal at 5500
+ * leaves 5500 and nothing remembered; a 2500 remembered before the floor
+ * went up is read as 5500 and the file removed. */
+static void floor_at_max()
+{
+    CeilingSettings s = settings("floor");
+    s.floor_kb = 5500;
+    writes = 0;
+    ok("floor 5500: a removal at 5500 leaves 5500, nothing written",
+       run(s, 15, 5500, 5) == 5500 && run(s, 0) == 5500 && !exists(s.path) && writes == 0);
+    put(s.path, "ceiling_kb 2500\nclean_runs 0\nfirmware " + s.firmware + "\nkombi_variant 7\n");
+    CeilingMemory m(s);
+    ok("a remembered 2500 is read as 5500 and the file removed",
+       m.start_kb() == 5500 && !exists(s.path) && m.status_text() == "upload ceiling: none remembered\n");
+    CeilingSettings low = settings("floor-low");
+    low.floor_kb = 3000;
+    put(low.path, "ceiling_kb 2500\nclean_runs 2\n");
+    CeilingRecord r;
+    ok("below a floor under 5500: read as the floor and written so, its clean runs kept",
+       run(low, 0) == 3000 && parse_ceiling(slurp(low.path), &r) && r.ceiling_kb == 3000 && r.clean == 2);
+}
+
 static void user_set()
 {
     CeilingSettings s = settings("user");
@@ -416,6 +438,7 @@ int main()
     probing();
     reset();
     malformed();
+    floor_at_max();
     user_set();
     file_safety();
     status();
