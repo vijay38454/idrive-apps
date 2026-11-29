@@ -5477,8 +5477,45 @@ static void preload_stalls_no_reconnect()
     ok("preload stalls: the third wanted stall in a row reconnects", wanted_stalls == 3 && reconnects == 1);
 }
 
+/* A refresh's watch (RefreshMode): kRefreshWatchMs after a client's
+ * resend one line tells the renderer's resource requests and whether the
+ * slot's rows changed since the resend. */
+static void refresh_watch_line()
+{
+    Rig r;
+    r.m.set_refresh_mode(RefreshMode::Off);
+    r.m.want(0, true, false);
+    r.run(10);
+    r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);
+    r.m.on_shown(kMapScene, r.now);
+    r.rows(kMapSlot, 2, {{kMapScene, 1}});
+    r.run(100);
+    uint64_t seq = 0;
+    std::vector<std::string> lines;
+    cld::log_lines_since(&seq, &lines);
+    calls.clear();
+    const bool asked = r.m.resend(0);
+    r.run(10);
+    r.m.on_resource_request(kRenderer, 3, r.now);
+    r.m.on_resource_request(kRenderer, 2, r.now);
+    r.rows(kMapSlot, 2, {{kHmiMap, 3}, {kMapScene, 1}});
+    r.run(SlotManager::kRefreshWatchMs);
+    lines.clear();
+    cld::log_lines_since(&seq, &lines);
+    bool started = false, watched = false;
+    for (const std::string &l : lines) {
+        started = started || l.find("target map: refresh off (a client's resend)") != std::string::npos;
+        watched = watched || (l.find("target map: refresh off +3000 ms: renderer resource requests 2 (5 resources); "
+                                     "slot 0x100 rows changed: yes, now ") != std::string::npos &&
+                              l.find("0x1000300") != std::string::npos);
+    }
+    ok("refresh watch: the resend logged, and 3 s on its resource requests and the changed rows",
+       asked && started && watched && calls_are(""));
+}
+
 int main()
 {
+    refresh_watch_line();
     incident_lines();
     refcount_and_linger();
     timeout_and_ladder();

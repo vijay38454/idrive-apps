@@ -75,7 +75,7 @@ static void ok(const char *name, bool cond)
 }
 
 struct CountingPort : Port {
-    int requests = 0, releases = 0, remaps = 0;
+    int requests = 0, releases = 0, remaps = 0, map_agains = 0;
     bool keeps = false;   /* a scene a lock unmapped stays fetched (Port::keep) */
     bool available() const override { return true; }
     void request(const TargetSpec &) override { requests++; }
@@ -84,6 +84,11 @@ struct CountingPort : Port {
     bool remap(const TargetSpec &, int64_t) override
     {
         remaps++;
+        return true;
+    }
+    bool map_again(const TargetSpec &, int64_t) override
+    {
+        map_agains++;
         return true;
     }
     void take_over(const TargetSpec &, uint64_t) override {}
@@ -3962,7 +3967,7 @@ static void value_keys()
  * writes nothing. republish: the scene
  * published again, as before. */
 struct RefreshRun {
-    uint64_t scenes = 0, releases = 0, requests = 0, bytes = 0;
+    uint64_t scenes = 0, releases = 0, requests = 0, bytes = 0, map_agains = 0;
     int bank_before = 0, bank_after = 0;
     bool picture = false, old_kept = false, old_gone = false, asked = false;
 };
@@ -3996,6 +4001,7 @@ static RefreshRun refresh_run(RefreshMode mode)
     out.scenes = r.gpu.scenes - scenes;
     out.releases = r.port.releases - releases;
     out.requests = r.port.requests - requests;
+    out.map_agains = r.port.map_agains;
     if (!g)
         return out;
     out.bytes = g->flushed_bytes - b0;
@@ -4025,6 +4031,14 @@ static void refresh_newtex()
        "draws, the old one kept, then dropped",
        n.asked && n.scenes == 0 && n.releases == 0 && n.requests == 0 && n.bytes == crk::block_bytes(W, H) &&
            n.bank_after && n.bank_after != n.bank_before && n.picture && n.old_kept && n.old_gone);
+}
+
+static void refresh_remap()
+{
+    const RefreshRun m = refresh_run(RefreshMode::Remap);
+    ok("refresh remap: the map asked again once; no unpublish, no release, no request, nothing written",
+       m.asked && m.map_agains == 1 && m.scenes == 0 && m.releases == 0 && m.requests == 0 && m.bytes == 0 &&
+           m.bank_after == m.bank_before && m.picture);
 }
 
 static void refresh_republish_off()
@@ -4064,6 +4078,7 @@ int main()
     republish_keeps_content();
     refresh_full();
     refresh_newtex();
+    refresh_remap();
     refresh_republish_off();
     effects();
     limits();
