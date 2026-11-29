@@ -358,6 +358,7 @@ int serve(Config cfg)
         producer.set_pictures(feed.wants_frames());
         feed.set_stream(live, producer.frozen(now), producer.picture(now));
         feed.set_picture_coming(producer.picture_pending());
+        feed.stream_changed(producer.sps_changes(), now);
         feed.poll(now);
         if (feed.fps_cap() != fps_cap) {
             fps_cap = feed.fps_cap();

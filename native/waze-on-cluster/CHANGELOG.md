@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+The cluster map comes back by itself, after a blink of about half a
+second, when the phone changes its video stream (for example as a route
+starts); before, it could stay black until the cluster was switched off
+and on.
+
 CarPlay on the high panel: with nothing typed, the patch (patchd's own
 plan, CarPlay's Patch button, an install and boot recovery) asks the phone
 for its full cluster page without the arrival-time bar, at Cast's 200x88

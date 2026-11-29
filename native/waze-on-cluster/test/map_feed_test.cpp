@@ -448,6 +448,92 @@ static void show_off()
                                                          feeds.status("decode").hud_state == "showing");
 }
 
+/* Auto re-offer (MapFeeds::stream_changed): the phone's stream changed (a new
+ * SPS) while the map is shown: the cluster's feed goes and comes back as the
+ * app's off and on, the setting left on, logged once; another change within
+ * kReofferEveryMs does nothing; nothing while the cluster is off. */
+static void auto_reoffer()
+{
+    const std::vector<uint8_t> f1 = atlas(21);
+    const uint64_t kStock = 0x01000101, kMap = 0x010004f0;
+    Rig b(false, 6000, true, true, false);
+    b.feed.reset();
+    b.sc.targets[0].linger_ms = 0;   /* map_linger_ms, as cluster-render.conf ships it */
+    b.start();
+    b.port.stock_map(0x100, kStock);
+    b.port.stock_map(0x105, kBox);
+    FeedConfig fc;
+    fc.socket = b.path;
+    fc.video.level_bits = 0;
+    fc.guide_hold = true;
+    MapFeeds feeds(fc, true, false, 10);
+    feeds.set_stream(true, false, Picture::Shown);
+    std::vector<uint8_t> spare;
+    const auto pump = [&](int64_t ms) {
+        for (int64_t t = 0; t < ms; t += 5) {
+            b.now += 5;
+            if (t % 65 == 0 && feeds.wants_frames()) {
+                spare.assign(f1.begin(), f1.end());
+                spare[(size_t)(t / 65) % 1088] ^= 0x80;
+                feeds.offer(&spare, (uint64_t)b.now, b.now);
+            }
+            for (int round = 0; round < 400; round++) {
+                std::vector<pollfd> fds;
+                const size_t first = b.svc->poll_fds(&fds);
+                const int n = ::poll(fds.data(), fds.size(), 0);
+                b.port.tick(b.now);
+                b.svc->after_poll(fds, first, b.now);
+                const bool pending = feeds.cluster() && feeds.cluster()->wants_write();
+                feeds.poll(b.now);
+                if (round > 0 && n <= 0 && !pending)
+                    break;
+            }
+        }
+    };
+    const auto map_status = [&]() -> int {
+        const crs::SlotInfo *r = b.port.row(0x100, kMap);
+        return r ? (int)r->map_status : -1;
+    };
+    uint64_t seq = 0;
+    std::vector<std::string> lines;
+    const auto reoffers = [&]() {
+        lines.clear();
+        cld::log_lines_since(&seq, &lines);
+        int n = 0;
+        for (const std::string &l : lines)
+            n += l.find("auto re-offer: after the phone's stream changed") != std::string::npos;
+        return n;
+    };
+
+    pump(2000);
+    reoffers();
+    ok("auto re-offer: the map shown first", map_status() == 1 && feeds.status("d").state == "showing");
+    const int requests = b.port.requests;
+    feeds.stream_changed(1, b.now);
+    ok("auto re-offer: a changed stream while shown: the cluster's feed gone, the setting still on, logged once",
+       !feeds.cluster() && feeds.reoffering() && feeds.status("d").cluster && reoffers() == 1);
+    pump(400);
+    ok("auto re-offer: the map target released during the gap", map_status() == -1 && !feeds.cluster());
+    pump(3600);
+    ok("auto re-offer: after the gap the feed made again, the map asked for again and shown",
+       feeds.cluster() && !feeds.reoffering() && b.port.requests > requests && map_status() == 1 &&
+           feeds.status("d").state == "showing");
+    feeds.stream_changed(2, b.now);
+    pump(1000);
+    ok("auto re-offer: another change within 30 s: nothing", feeds.cluster() && reoffers() == 0 && map_status() == 1);
+    feeds.stream_changed(2, b.now);
+    pump(26000);
+    ok("auto re-offer: the same count again: nothing", feeds.cluster() && reoffers() == 0);
+    feeds.set_cluster(false);
+    pump(2000);
+    feeds.stream_changed(3, b.now);
+    ok("auto re-offer: the cluster switched off: nothing", !feeds.cluster() && !feeds.reoffering() && reoffers() == 0);
+    feeds.set_cluster(true);
+    pump(2000);
+    feeds.stream_changed(4, b.now);
+    ok("auto re-offer: on again, shown, 30 s after the last: once more", !feeds.cluster() && reoffers() == 1);
+}
+
 /* Only what the renderer needs goes over its socket. */
 static void only_what_is_needed()
 {
@@ -1754,6 +1840,7 @@ int main()
 
     guide_hold();
     show_off();
+    auto_reoffer();
     only_what_is_needed();
     {   /* (its own scope: the names of the rest of main) */
     /* ---- MapFeeds: the cluster, and the HUD's copy when it is on ---- */
