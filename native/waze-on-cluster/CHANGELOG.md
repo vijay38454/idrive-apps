@@ -39,6 +39,10 @@ gives the phone now starts 8 rows below the map's top (504x432 at 286,8,
 was 504x368 at 286,72); the width and the bottom are unchanged. A car
 patched before shows `Update needed` in the app; one press of CarPlay's
 Patch button and a head-unit restart move the card up.
+## 0.14.23
+
+The cluster and HUD map flush late paced frames and idle frames on time on iDrive 7 instead of waiting for the next packet to arrive.
+
 ## 0.14.22
 
 Maps on the cluster and HUD use less CPU, memory, and flash wear while streaming and idling, with faster HUD and hosted-map scaling, smaller installed binaries, and fixes for mismatched-size frames, hosted-map scaling warnings, and Save logs memory spikes.
