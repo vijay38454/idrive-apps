@@ -44,6 +44,14 @@ it follows lets it hold again (Hide BMW's turn box off and on), without a
 restart. A hold parked again behind such content, then yielding to it, no
 longer counts that as a loss either; parked again behind BMW's turn box
 still counts.
+## 0.8.17
+
+Cluster video, text, and scene rendering use less CPU, GPU, and memory while drawing and idling, with smaller installed binaries and fixes for animation cleanup on iDrive 7 and logging/shutdown races.
+
+## 0.8.16
+
+A drive that starts at an upload ceiling remembered from earlier drives writes within that ceiling from the first frame, which keeps the cluster from dropping the map every minute or so.
+
 ## 0.8.15
 
 The cluster renderer uses less CPU and memory while drawing and idling, writes logs without stalling frames, and installs a smaller package.
