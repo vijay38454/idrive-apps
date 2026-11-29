@@ -14,7 +14,8 @@
 #                             scene files and their edits, the settings and their
 #                             drop-ins, the service over its socket
 #                             with the C++ client, its memory over a day of
-#                             idling on a simulated clock, and the Node client
+#                             idling on a simulated clock, the Node client,
+#                             and LimitCORE=1 on every shipped service unit
 #   make test-kit             the kit's tests alone (for producers that link it)
 #   make test-x86             the C++ tests built and run with the unit's
 #                             toolchain in Docker (x86-64: the SSE2 paths)
@@ -71,7 +72,7 @@ UNIT8_SRC = src/main.cpp src/settings.cpp src/head_unit.cpp src/refused.cpp src/
 LAUNCH_SRC = src/main.cpp src/settings.cpp src/head_unit.cpp src/refused.cpp src/holds.cpp src/launch.cpp src/generation.cpp src/config.cpp client/protocol.cpp src/log.cpp src/ceiling_memory.cpp
 CLIENT_SRC = client/client.cpp client/protocol.cpp client/text.cpp
 
-.PHONY: all test test-cpp test-js test-kit test-kit-bin test-x86 test-x86-in-docker test-kit-x86 image target target-in-docker \
+.PHONY: all test test-cpp test-js test-units test-kit test-kit-bin test-x86 test-x86-in-docker test-kit-x86 image target target-in-docker \
 	test-ramses test-ramses27 test-dlt clean
 
 KIT_TESTS = $(H)/map_upload_test $(H)/yuv_atlas_test $(H)/frame_clock_test $(H)/block_pack_test
@@ -95,7 +96,7 @@ RUN_JOBS ?= $(JOBS)
 
 test:
 	$(MAKE) -j$(JOBS) $(KIT_TESTS) $(CPP_TESTS) $(H)/host_service
-	$(MAKE) -j$(RUN_JOBS) --output-sync=target $(KIT_RUNS) $(CPP_RUNS) test-js
+	$(MAKE) -j$(RUN_JOBS) --output-sync=target $(KIT_RUNS) $(CPP_RUNS) test-js test-units
 
 test-cpp: $(CPP_TESTS)
 	$(MAKE) -j$(RUN_JOBS) --output-sync=target $(CPP_RUNS)
@@ -120,6 +121,10 @@ run-text_gl_check: $(H)/text_gl_check
 
 test-js: $(H)/host_service
 	$(NODE) js/test/client_test.js $(H)/host_service
+
+# LimitCORE=1 on every service unit this and waze-on-cluster ship.
+test-units:
+	$(NODE) js/test/units_test.js
 
 test-kit-bin: $(KIT_TESTS)
 

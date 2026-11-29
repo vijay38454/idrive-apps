@@ -206,8 +206,10 @@ void Service::sample(int64_t now_ms)
     const uint64_t frames = since(w.frames, written_.frames);
     if (frames)
         s.flush_ms = (int64_t)(since(w.age_ms, written_.age_ms) / frames);
-    /* Read only while writes go. */
-    if (s.kb)
+    /* Read only while writes go, every kTcpMs (the tables run to 4 MB, read
+     * on this thread); the seconds between say not read. */
+    if (s.kb && (tcp_ms_ < 0 || now_ms - tcp_ms_ >= kTcpMs)) {
+        tcp_ms_ = now_ms;
         for (const std::string &path : cfg_.tcp_tables) {
             std::string peer;
             const int64_t q = deepest_send_queue(read_table(path), &peer);
@@ -216,6 +218,7 @@ void Service::sample(int64_t now_ms)
                 s.peer = peer;
             }
         }
+    }
     trace_.add(s);
     written_ = w;
     memory_->update(shown ? now_ms - second_ms_ : 0, comp_->governor().removal_level() / 1024);
