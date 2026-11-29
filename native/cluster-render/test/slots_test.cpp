@@ -5499,18 +5499,25 @@ static void refresh_watch_line()
     r.m.on_resource_request(kRenderer, 3, r.now);
     r.m.on_resource_request(kRenderer, 2, r.now);
     r.rows(kMapSlot, 2, {{kHmiMap, 3}, {kMapScene, 1}});
-    r.run(SlotManager::kRefreshWatchMs);
+    r.run(SlotManager::kRefreshWatchMs + 100);
     lines.clear();
     cld::log_lines_since(&seq, &lines);
-    bool started = false, watched = false;
+    /* The HMI's map parking behind ours sets off a refresh of its own
+     * (main7): the resend's watch line comes early, at that refresh, and
+     * the parked one's 3 s later. */
+    bool started = false, watched = false, parked = false, later = false;
     for (const std::string &l : lines) {
         started = started || l.find("target map: refresh off (a client's resend)") != std::string::npos;
-        watched = watched || (l.find("target map: refresh off +3000 ms: renderer resource requests 2 (5 resources); "
-                                     "slot 0x100 rows changed: yes, now ") != std::string::npos &&
+        watched = watched || (l.find("target map: refresh off +") != std::string::npos &&
+                              l.find(" ms: renderer resource requests 2 (5 resources); slot 0x100 rows changed: yes, "
+                                     "now ") != std::string::npos &&
                               l.find("0x1000300") != std::string::npos);
+        parked = parked || l.find("target map: refresh off (the stock HMI's content parked behind ours)") !=
+                               std::string::npos;
+        later = later || l.find("target map: refresh off +3000 ms: renderer resource requests") != std::string::npos;
     }
-    ok("refresh watch: the resend logged, and 3 s on its resource requests and the changed rows",
-       asked && started && watched && calls_are(""));
+    ok("refresh watch: the resend logged, and its resource requests and the changed rows, early at the parked refresh",
+       asked && started && watched && parked && later && calls_are(""));
 }
 
 int main()

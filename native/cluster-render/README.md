@@ -380,6 +380,20 @@ resources); slot 0x100 rows changed: no|yes, now ...` ("not observable"
 while the renderer console is quiet). There is no automatic fallback to
 republish.
 
+The same refresh also runs, while the target is shown, when the stock HMI
+maps its turn box ("target guide_auto: the box is mapped", the route
+starting), again 1500 ms after that, and when the stock HMI's content parks
+behind ours in the target's own slot (map status 3), each at most once in
+5 s: `target map: refresh MODE (the stock HMI mapped its turn box)`,
+`(1500 ms after the stock HMI mapped its turn box)`, `(the stock HMI's
+content parked behind ours)`; one held back by the 5 s logs `target map: no
+refresh (...): the last one for it N ms ago`. Car, 2026-11-29 18:10:09: the
+first Apple/Google route after a head-unit start, our map blank 1-2 s after
+the box was mapped, with no resend and Hide BMW's turn box off.
+`cluster-render refresh-now` runs the mode once on every shown target, by
+hand (`(by hand, refresh-now)`). A refresh that comes within the 3 s watch
+of the one before logs that one's watch line early.
+
 ### Lifecycle
 
 - `cluster-render.socket` listens from boot; the first client starts the

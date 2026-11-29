@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The refresh also runs when BMW's turn box comes up while our map is shown
+(at once and 1.5 s later), and when BMW's map goes behind ours, each at most
+once in 5 s and logged with what set it off: the first Apple or Google route
+after a head-unit start blanked our map 1-2 s after the box came up.
+`cluster-render refresh-now` runs it once by hand.
+
 A client's resend no longer takes the map off the cluster for a moment by
 default: the picture is written again in place, and the way it is done can
 be switched while the car runs (`cluster-render refresh-mode full | newtex

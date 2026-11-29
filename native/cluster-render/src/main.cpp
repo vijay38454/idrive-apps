@@ -128,7 +128,7 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
 namespace {
 
 /* Sends request to the service and prints the text of its reply ev:
- * status (its targets and every client's layers), refresh_mode. */
+ * status (its targets and every client's layers), refresh_mode, refresh_now. */
 int ask(const cld::Config &cfg, const std::string &request, const std::string &ev)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -159,6 +159,11 @@ int ask(const cld::Config &cfg, const std::string &request, const std::string &e
             if (type == cr::kJson && cr::parse_json(std::string(body, len), &j) && j["ev"] == ev) {
                 if (ev == "status")
                     std::fputs(j["text"].c_str(), stdout);
+                else if (ev == "refresh_now" && j["targets"].empty())
+                    std::printf("refresh-now: no target shown, nothing done (refresh mode %s)\n", j["mode"].c_str());
+                else if (ev == "refresh_now")
+                    std::printf("refresh-now: refresh %s of target %s, at once (the log has the line)\n",
+                                j["mode"].c_str(), j["targets"].c_str());
                 else
                     std::printf("refresh mode: %s\n", j["mode"].c_str());
                 return 0;
@@ -234,6 +239,9 @@ int main(int argc, char **argv)
         }
         return ask(cfg, "{\"op\":\"refresh_mode\",\"mode\":\"" + mode + "\"}", "refresh_mode");
     }
-    std::fprintf(stderr, "usage: cluster-render [-c FILE] [-s key=value]... [status | refresh-mode [full|newtex|remap|republish|off]]\n");
+    /* The refresh mode run once on every shown target, by hand */
+    if (i + 1 == argc && !std::strcmp(argv[i], "refresh-now"))
+        return ask(cfg, "{\"op\":\"refresh_now\"}", "refresh_now");
+    std::fprintf(stderr, "usage: cluster-render [-c FILE] [-s key=value]... [status | refresh-mode [full|newtex|remap|republish|off] | refresh-now]\n");
     return 2;
 }

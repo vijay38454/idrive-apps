@@ -660,6 +660,25 @@ public:
      * not kept or re-mapping), or it is a hold. */
     bool resend(int target);
     static const int64_t kRefreshWatchMs = 3000;
+    /* The refresh of a shown target (not a hold) set off by the stock HMI,
+     * at the next tick, as the refresh mode says, each logged with what set
+     * it off (car, 2026-11-29 18:10:09: the first Apple/Google route after
+     * a head-unit start, our map blank 1-2 s after the HMI maps its turn
+     * box; its 0x1000300 parked behind ours only after that):
+     * - the box mapped: a hold's box newly mapped ("the box is mapped") while
+     *   the target the hold follows is shown, and kBoxLaterMs after it;
+     * - parked: the stock HMI's content newly parked behind ours in the
+     *   target's own slot (take_over_stock) while it is shown.
+     * Each at most once in kTriggerGapMs (the second of the box's counted
+     * apart). None releases, unmaps or unfetches; only the republish mode
+     * publishes the scene again. A client's resend and refresh_now are not
+     * limited. */
+    static const int64_t kBoxLaterMs = 1500;
+    static const int64_t kTriggerGapMs = 5000;
+    /* `cluster-render refresh-now`: every shown target (not a hold)
+     * refreshed once at the next tick, as the refresh mode says. Their
+     * names, comma-separated; empty: none shown, nothing done. */
+    std::string refresh_now();
     void set_refresh_mode(RefreshMode m) { refresh_mode_ = m; }
     RefreshMode refresh_mode() const { return refresh_mode_; }
 
@@ -774,6 +793,12 @@ private:
         unsigned refresh_requests = 0, refresh_resources = 0;
         bool refresh_rows_changed = false;
         std::string refresh_rows;
+        /* Refreshes due at the next tick (refresh_by(), Trigger bits), the
+         * box's second one at box_later_ms (-1: none), and when the box's
+         * and the parking last refreshed (-1: never). */
+        unsigned refresh_due = 0;
+        int64_t box_later_ms = -1;
+        int64_t box_refresh_ms = -1, parked_refresh_ms = -1;
         int fresh_retries = 0;       /* fetch failures since, asked again after kFreshRetryMs */
         bool fresh_retry = false;    /* the next request may go kFreshRetryMs after the last */
         int64_t shown_ms = 0;        /* the display showed it */
@@ -912,8 +937,16 @@ private:
      * log's reason. */
     void republish(int i, const char *why, int64_t now_ms);
     /* A client's resend, as refresh_mode_ says; then its watch. */
-    void refresh(int i, int64_t now_ms);
-    void refresh_watch(int i, int64_t now_ms);
+    void refresh(int i, const char *why, int64_t now_ms);
+    /* The last refresh's watch line, due kRefreshWatchMs after it, or now
+     * (early) when another refresh comes first. */
+    void refresh_watch(int i, int64_t now_ms, bool early = false);
+    /* What sets a refresh off besides a client's resend (kTriggerGapMs). */
+    enum Trigger : unsigned { kBoxMapped = 1, kBoxLater = 2, kParked = 4, kByHand = 8 };
+    /* Shown, not kept or re-mapping: a resend or a refresh may go. */
+    bool refreshable(int i) const;
+    /* The due refreshes of target i, at its tick. */
+    void refresh_by(int i, int64_t now_ms);
     /* The last release of the target's scene id is confirmed by the display
      * and its renderer has unsubscribed, or neither is awaited any longer. */
     bool settled(int i, int64_t now_ms) const;

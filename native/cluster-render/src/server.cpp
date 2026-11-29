@@ -987,6 +987,17 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"mode", cr::json_quote(refresh_mode_name(slots_->refresh_mode()))}}));
         return;
     }
+    if (op == "refresh_now") {
+        /* `cluster-render refresh-now`: the refresh mode run once on every shown target */
+        const std::string names = slots_->refresh_now();
+        log_info("client %llu (%s): refresh-now (refresh mode %s): %s", (unsigned long long)c.id, c.app.c_str(),
+                 refresh_mode_name(slots_->refresh_mode()),
+                 names.empty() ? "no target shown, nothing done" : ("target " + names).c_str());
+        send(c, cr::json_object({{"ev", cr::json_quote("refresh_now")},
+                                 {"mode", cr::json_quote(refresh_mode_name(slots_->refresh_mode()))},
+                                 {"targets", cr::json_quote(names)}}));
+        return;
+    }
     if (op == "asset") {
         op_asset(c, j);
         return;
