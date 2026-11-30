@@ -284,7 +284,9 @@ key.
 Pinch to zoom and rotate CarPlay maps on the centre screen, for CarPlay
 22.28.3 only, off by default. It is MareXcodemaster's
 [iDrive 7 CarPlay Multitouch](https://github.com/MareXcodemaster/idrive7-carplay-multitouch)
-(MIT, credited in `patch/multitouch.js`), applied in carplay's memory with
+by MareXcodemaster and contributors, from Robert Nisipeanu's fork
+robertnisipeanu/idrive7-carplay-multitouch (MIT, notice and credit in
+`patch/multitouch.js`), applied in carplay's memory with
 the map patch; nothing is written to carplay or `/etc` (PATCH.md
 "Multitouch").
 
