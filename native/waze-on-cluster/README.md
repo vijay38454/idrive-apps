@@ -299,8 +299,8 @@ multitouch = 1
 It takes effect at carplay's next start (the next head-unit start).
 `/run/woc-preload/carplay.result` then has `"multitouch":"applied"`. To turn
 it off, `multitouch = 0` (or remove the line) and start the head unit
-again. If carplay's patch cannot be applied with it, that start runs
-CarPlay as it ships (no cluster map); the result says why. Not tested
+again. If it cannot be applied, CarPlay gets the map patch without it
+(the cluster map stays) and the result says `"not applied (<why>)"`. Not tested
 with an iPhone.
 
 ### Logs

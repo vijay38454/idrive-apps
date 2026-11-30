@@ -66,10 +66,11 @@
  * here, at every start: on only while <file> holds the line `<key> = 1`.
  * Off, none of the option is applied, and the program gets exactly the
  * plan's other edits. On, its edits join the plan's and its payload is
- * mapped first, at that address or not at all (a page already there
- * refuses the plan): every edit and the payload, or none, as above, and
- * the payload is unmapped again when the edits are not applied. The result
- * says which ("options").
+ * mapped first, at that address or not at all: every edit and the
+ * payload, or none, as above. When the option cannot be applied (a site
+ * of it not stock, a page already at the payload's address), nothing of it
+ * stays and the plan's other edits are applied as with the switch off. The
+ * result says which ("options").
  *
  * Built with the unit's toolchain (gcc 7.5, glibc 2.27). Exports the open
  * functions above and nothing else.
@@ -140,7 +141,8 @@ struct plan {
     size_t map_len;
     unsigned char map_bytes[MAP_MAX];
     int opt_on;             /* its switch read on: its edits are in edits */
-    char opt_off[160];      /* why it is off, when not simply 0 or absent */
+    int opt_failed;         /* on, but it could not be applied: the plan went without it */
+    char opt_off[256];      /* why it is off or failed, when not simply 0 or absent */
     uintptr_t map_want;     /* where the payload goes */
     void *map_at;           /* the payload's pages, while mapped */
 };
@@ -654,7 +656,8 @@ static void report(struct scratch *s, int applied) {
     len = appendf(s->out, sizeof s->out, len, "],\"options\":{");
     if (s->plan.has_opt) {
         const struct plan *pl = &s->plan;
-        len = appendf(s->out, sizeof s->out, len, "\"%s\":\"%s", pl->opt_key, pl->opt_on ? (applied ? "applied" : "not applied") : "off");
+        len = appendf(s->out, sizeof s->out, len, "\"%s\":\"%s", pl->opt_key,
+                      pl->opt_failed ? "not applied" : pl->opt_on ? (applied ? "applied" : "not applied") : "off");
         if (!pl->opt_on && pl->opt_off[0]) {
             len = appendf(s->out, sizeof s->out, len, " (");
             for (const char *c = pl->opt_off; *c && len + 8 < sizeof s->out; c++) {
@@ -801,7 +804,19 @@ __attribute__((constructor)) static void wocpatch_init(void) {
         if (l > 0) (void)!write(2, s->line, (size_t)(l < (int)sizeof s->line ? l : (int)sizeof s->line - 1));
     } else if (build_id(&img, &id, &idlen) == 0 && idlen == s->plan.build_id_len &&
                memcmp(id, s->plan.build_id, idlen) == 0) {
-        if (options(s) < 0 || place(s, &img) < 0 || place_map(s, &img) < 0 || apply(s) < 0) {
+        int base_n = s->plan.n, ok = options(s) == 0 && place(s, &img) == 0 && place_map(s, &img) == 0 && apply(s) == 0;
+        if (!ok && s->plan.opt_on) {
+            /* The option could not be applied (a site not stock, its
+             * payload's address taken, a map refused): apply() left nothing
+             * of it, so the plan's other edits go as with the switch off. */
+            snprintf(s->plan.opt_off, sizeof s->plan.opt_off, "%s", s->why);
+            s->plan.opt_on = 0;
+            s->plan.opt_failed = 1;
+            s->plan.n = base_n;
+            s->plan.map_want = 0;
+            ok = place(s, &img) == 0 && apply(s) == 0;
+        }
+        if (!ok) {
             report(s, 0);
         } else {
             memcpy(active, s->plan.redirects, sizeof active);

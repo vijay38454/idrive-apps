@@ -981,12 +981,14 @@ The library reads it at every carplay start; any other value, no line, or
 no file is off, and so is a file it cannot read (the result says why). Off,
 nothing of the option is applied: carplay gets exactly the plan's other
 edits. On, its two edits join the plan's and its payload is mapped first;
-then every edit, the payload included, or none: a site that does not read
-its stock bytes, or the payload's address taken, applies nothing (carplay
-runs as it ships for that start, with no cluster map either), and the
-payload is unmapped again. `/run/woc-preload/carplay.result` says which:
+then every edit, the payload included, or none. When the option cannot
+be applied (a site of it that does not read its stock bytes, the payload's
+address taken, a map refused), nothing of it stays (the payload unmapped,
+its sites stock) and the plan's other edits are applied as with the switch
+off: a multitouch failure never costs the cluster map.
+`/run/woc-preload/carplay.result` says which:
 `"options":{"multitouch":"applied"}` (its edits and `mt-payload` among
-`edits`), `"off"`, or `"not applied"` (`why` says why). The render reads
+`edits`), `"off"`, or `"not applied (<why>)"`. The render reads
 features.conf too and logs `"multitouch = 1" left out` once at its start:
 the key is the library's.
 

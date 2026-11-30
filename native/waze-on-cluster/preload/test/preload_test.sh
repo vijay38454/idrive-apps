@@ -171,11 +171,21 @@ out=$(run "$W/o1" touch)
     && grep -q 'applied 4 edits in memory (multitouch on)' "$W/err" && ok "option, switch 1: the payload mapped, its two edits and the plan's applied" || bad "switch 1: '$out' $(cat "$W/result" "$W/err")"
 oplan "$W/o2" 00000000aa
 out=$(run "$W/o2" touch)
-[ "$out" = "$STOCK" ] && grep -q '"applied":false,.*"options":{"multitouch":"not applied"}' "$W/result" && grep -q 'mt-report at .* does not read as' "$W/result" \
-    && ok "option on, one of its sites not stock: nothing applied, no payload" || bad "option mismatch: '$out' $(cat "$W/result")"
+[ "$out" = "$PLAIN" ] && grep -q "\"applied\":true,.*$EDITS,\"options\":{\"multitouch\":\"not applied (mt-report at .* does not read as" "$W/result" \
+    && ok "option on, one of its sites not stock: the plan's edits applied as with it off, none of the option, no payload" || bad "option mismatch: '$out' $(cat "$W/result")"
 oplan "$W/o3" "$tstock" 1000
 out=$(run "$W/o3" touch)
-[ "$out" = "$STOCK" ] && grep -q 'mt-payload: 0x1000 is not after the program' "$W/result" && ok "option on, a payload address inside the program: nothing applied" || bad "payload inside: '$out' $(cat "$W/result")"
+[ "$out" = "$PLAIN" ] && grep -q '"multitouch":"not applied (mt-payload: 0x1000 is not after the program)"' "$W/result" && ok "option on, a payload address inside the program: the plan's edits only" || bad "payload inside: '$out' $(cat "$W/result")"
+# Its payload's address taken (a page mapped there first, by a library
+# loaded before ours): the plan's edits only.
+oplan "$W/o5" "$tstock"
+: > "$W/result"
+out=$(WOC_PATCH_PLAN=$W/o5 WOC_PATCH_RESULT=$W/result LD_PRELOAD="$LIB $(dirname "$BIN")/libtake.so" "$BIN" touch 2> "$W/err")
+PLAIN_TAKEN="patched message 2a 42424242 43434343 payload r--p"
+[ "$out" = "$PLAIN_TAKEN" ] && grep -q '"multitouch":"not applied (mt-payload: 0x400000 ' "$W/result" && ok "option on, its payload's address taken: the plan's edits only" || bad "taken: '$out' $(cat "$W/result")"
+sed "s/^edit answer $ava $astock /edit answer $ava 00000000 /" "$W/o1" > "$W/o6"
+out=$(run "$W/o6" touch)
+[ "$out" = "$STOCK" ] && grep -q '"applied":false,.*"multitouch":"not applied (answer at' "$W/result" && ok "option on, one of the plan's own sites not stock: nothing applied" || bad "plan mismatch: '$out' $(cat "$W/result")"
 oplan "$W/o4" "$tstock"; { grep -v '^end ' "$W/o4"; echo "end 2"; } > "$W/o4c"; mv "$W/o4c" "$W/o4"
 out=$(run "$W/o4" touch)
 [ "$out" = "$STOCK" ] && grep -q 'its end says 2' "$W/err" && ok "option: an end count without its edits refuses the plan" || bad "option count: '$out' $(cat "$W/err")"
