@@ -5,6 +5,10 @@
  *   target dump   the two sites as "<name> <vaddr hex> <bytes hex>"
  *   target        "<message> <answer()>", then the same from a child
  *                 (sh -c), which inherits LD_PRELOAD
+ *   target touch  "<message> <answer()> <touch()> <touch2()> payload <perms>":
+ *                 the two functions an option's edits send to its payload,
+ *                 and the protection of the page at base + 0x400000 (or
+ *                 "none"), where the tests map one
  *   target read <file>
  *                 "<message> <answer()>", then the first line of <file>
  *                 as fopen, open and openat each read it (and errno when a
@@ -21,6 +25,21 @@
 
 const char message[16] __attribute__((aligned(16))) = "stock message!!";
 __attribute__((noinline)) int answer(void) { return 0x41414141; }
+__attribute__((noinline)) int touch(void) { return 0x42424242; }
+__attribute__((noinline)) int touch2(void) { return 0x43434343; }
+
+/* The protection of the mapping that starts at `at`, or "none". */
+static void perms_at(unsigned long at, char *out) {
+    char l[256];
+    FILE *f = fopen("/proc/self/maps", "r");
+    strcpy(out, "none");
+    while (f && fgets(l, sizeof l, f)) {
+        unsigned long a, b;
+        char p[5];
+        if (sscanf(l, "%lx-%lx %4s", &a, &b, p) == 3 && a == at) { strcpy(out, p); break; }
+    }
+    if (f) fclose(f);
+}
 
 static int base_of(struct dl_phdr_info *info, size_t size, void *data) {
     (void)size;
@@ -70,6 +89,15 @@ int main(int argc, char **argv) {
         /* the 4-byte immediate of answer()'s mov eax,imm32 */
         const unsigned char *f = (const unsigned char *)answer;
         for (int i = 0; i < 16; i++) if (f[i] == 0xb8) { dump("answer", f + i + 1, 4, base); break; }
+        /* the first five bytes of each: mov eax,imm32 */
+        dump("touch", (const void *)touch, 5, base);
+        dump("touch2", (const void *)touch2, 5, base);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "touch") == 0) {
+        char p[8];
+        perms_at((unsigned long)base + 0x400000, p);
+        printf("%s %x %x %x payload %s\n", message, answer(), touch(), touch2(), p);
         return 0;
     }
     printf("%s %x\n", message, answer());

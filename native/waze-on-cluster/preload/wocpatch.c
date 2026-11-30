@@ -57,6 +57,20 @@
  * file the boot step created for the service's user; never created here) and
  * to stderr, the journal.
  *
+ * A plan may also hold one option (PATCH.md "Multitouch": carplay's
+ * two-finger touch, ported from MareXcodemaster's MIT-licensed
+ * idrive7-carplay-multitouch; its payload and edits are in multitouch.js):
+ * a switch (`option <key> <file>`), a payload (`option-map`: bytes to put
+ * on pages of their own at a fixed address after the program, read, write
+ * and execute) and edits (`option-edit`, as `edit`). The switch is read
+ * here, at every start: on only while <file> holds the line `<key> = 1`.
+ * Off, none of the option is applied, and the program gets exactly the
+ * plan's other edits. On, its edits join the plan's and its payload is
+ * mapped first, at that address or not at all (a page already there
+ * refuses the plan): every edit and the payload, or none, as above, and
+ * the payload is unmapped again when the edits are not applied. The result
+ * says which ("options").
+ *
  * Built with the unit's toolchain (gcc 7.5, glibc 2.27). Exports the open
  * functions above and nothing else.
  */
@@ -83,6 +97,14 @@
 #define PAGES_MAX (EDITS_MAX * 2)
 #define REDIRECTS_MAX 4
 #define PATH_MAX_ 128
+#define OPT_EDITS_MAX 4
+#define MAP_MAX 4096
+
+/* Linux 4.17 and later refuse a page already mapped there; earlier ones
+ * take the address as a hint, so the address mmap returns is checked. */
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
 
 struct redirect {
     char from[PATH_MAX_];
@@ -106,6 +128,21 @@ struct plan {
     int n;
     struct redirect redirects[REDIRECTS_MAX];
     int nr;
+    /* The option: its switch, edits and payload. */
+    int has_opt;
+    char opt_key[NAME_MAX_];
+    char opt_file[PATH_MAX_];
+    struct edit opt_edits[OPT_EDITS_MAX];
+    int nopt;
+    int has_map;
+    char map_name[NAME_MAX_];
+    uintptr_t map_vaddr;
+    size_t map_len;
+    unsigned char map_bytes[MAP_MAX];
+    int opt_on;             /* its switch read on: its edits are in edits */
+    char opt_off[160];      /* why it is off, when not simply 0 or absent */
+    uintptr_t map_want;     /* where the payload goes */
+    void *map_at;           /* the payload's pages, while mapped */
 };
 
 /* The redirects in force: set once, by the constructor, after every edit
@@ -132,6 +169,7 @@ struct scratch {
     char status_buf[4096];
     char out[2048];
     char line[512];
+    char conf[4096];
 };
 
 static void __attribute__((format(printf, 2, 3))) because(struct scratch *s, const char *fmt, ...) {
@@ -216,6 +254,32 @@ static const char *field(const char **at, const char *end, size_t *len) {
 
 static int is(const char *s, size_t len, const char *word) { return len == strlen(word) && memcmp(s, word, len) == 0; }
 
+/* A hex address of at most 16 digits; -1 when malformed. */
+static int address(const char *va, size_t len, uintptr_t *out) {
+    uintptr_t v = 0;
+    for (size_t i = 0; i < len; i++) {
+        int h = hexval((unsigned char)va[i]);
+        if (h < 0 || i >= 2 * sizeof v) return -1;
+        v = v << 4 | (uintptr_t)h;
+    }
+    *out = v;
+    return 0;
+}
+
+/* An edit line's fields after its kind (and key): name, address, stock
+ * and patched bytes. */
+static int edit_fields(struct scratch *s, const char **p, const char *nl, struct edit *e, int lines) {
+    size_t l2 = 0, l3 = 0, l4 = 0, l5 = 0, l6 = 0;
+    const char *nm = field(p, nl, &l2), *va = field(p, nl, &l3), *st = field(p, nl, &l4), *pa = field(p, nl, &l5);
+    if (!nm || !va || !st || !pa || field(p, nl, &l6) || l2 >= NAME_MAX_) { because(s, "plan: bad edit line %d", lines); return -1; }
+    memcpy(e->name, nm, l2);
+    if (address(va, l3, &e->vaddr) < 0) { because(s, "plan: bad address on line %d", lines); return -1; }
+    long ns = unhex(st, l4, e->stock, BYTES_MAX), np = unhex(pa, l5, e->patched, BYTES_MAX);
+    if (ns <= 0 || ns != np) { because(s, "plan: bad bytes on line %d", lines); return -1; }
+    e->len = (size_t)ns;
+    return 0;
+}
+
 /* The plan (the patcher's plan, "wocplan 1"):
  *   wocplan 1
  *   build-id <hex>
@@ -223,7 +287,13 @@ static int is(const char *s, size_t len, const char *word) { return len == strle
  *   redirect <from> <to>                                  (any number up to
  *                                                          REDIRECTS_MAX;
  *                                                          absolute paths)
- *   end <edit count>
+ *   option <key> <file>                                   (at most one; an
+ *                                                          absolute path)
+ *   option-map <key> <name> <vaddr hex> <bytes hex>       (at most one)
+ *   option-edit <key> <name> <vaddr hex> <stock hex> <patched hex>
+ *                                                         (up to OPT_EDITS_MAX)
+ *   end <edit count>                                      (edit and
+ *                                                          option-edit lines)
  * Any other line, kind or version refuses the plan. */
 static int parse_plan(struct scratch *s, const char *text, size_t size) {
     struct plan *pl = &s->plan;
@@ -249,22 +319,38 @@ static int parse_plan(struct scratch *s, const char *text, size_t size) {
             pl->build_id_len = (size_t)n;
         } else if (is(k, l1, "edit")) {
             if (pl->n >= EDITS_MAX) { because(s, "plan: more than %d edits", EDITS_MAX); return -1; }
-            struct edit *e = &pl->edits[pl->n];
-            const char *nm = field(&p, nl, &l2), *va = field(&p, nl, &l3), *st = field(&p, nl, &l4), *pa = field(&p, nl, &l5);
-            size_t l6 = 0;
-            if (!nm || !va || !st || !pa || field(&p, nl, &l6) || l2 >= NAME_MAX_) { because(s, "plan: bad edit line %d", lines); return -1; }
-            memcpy(e->name, nm, l2);
-            uintptr_t v = 0;
-            for (size_t i = 0; i < l3; i++) {
-                int h = hexval((unsigned char)va[i]);
-                if (h < 0 || i >= 2 * sizeof v) { because(s, "plan: bad address on line %d", lines); return -1; }
-                v = v << 4 | (uintptr_t)h;
-            }
-            long ns = unhex(st, l4, e->stock, BYTES_MAX), np = unhex(pa, l5, e->patched, BYTES_MAX);
-            if (ns <= 0 || ns != np) { because(s, "plan: bad bytes on line %d", lines); return -1; }
-            e->vaddr = v;
-            e->len = (size_t)ns;
+            if (edit_fields(s, &p, nl, &pl->edits[pl->n], lines) < 0) return -1;
             pl->n++;
+        } else if (is(k, l1, "option")) {
+            const char *key = field(&p, nl, &l2), *file = field(&p, nl, &l3);
+            if (pl->has_opt || !key || !file || field(&p, nl, &l4) || l2 >= NAME_MAX_ || l3 >= PATH_MAX_ || file[0] != '/' ||
+                memchr(file, 0, l3)) {
+                because(s, "plan: bad option line %d", lines);
+                return -1;
+            }
+            memcpy(pl->opt_key, key, l2);
+            memcpy(pl->opt_file, file, l3);
+            pl->has_opt = 1;
+        } else if (is(k, l1, "option-map") || is(k, l1, "option-edit")) {
+            int map = is(k, l1, "option-map");
+            const char *key = field(&p, nl, &l2);
+            if (!pl->has_opt || !key || !is(key, l2, pl->opt_key)) { because(s, "plan: line %d names no option before it", lines); return -1; }
+            if (map) {
+                const char *nm = field(&p, nl, &l3), *va = field(&p, nl, &l4), *by = field(&p, nl, &l5);
+                size_t l6 = 0;
+                long nb = by ? unhex(by, l5, pl->map_bytes, MAP_MAX) : -1;
+                if (pl->has_map || !nm || !va || field(&p, nl, &l6) || l3 >= NAME_MAX_ || address(va, l4, &pl->map_vaddr) < 0 || nb <= 0) {
+                    because(s, "plan: bad option-map line %d", lines);
+                    return -1;
+                }
+                memcpy(pl->map_name, nm, l3);
+                pl->map_len = (size_t)nb;
+                pl->has_map = 1;
+            } else {
+                if (pl->nopt >= OPT_EDITS_MAX) { because(s, "plan: more than %d option edits", OPT_EDITS_MAX); return -1; }
+                if (edit_fields(s, &p, nl, &pl->opt_edits[pl->nopt], lines) < 0) return -1;
+                pl->nopt++;
+            }
         } else if (is(k, l1, "redirect")) {
             if (pl->nr >= REDIRECTS_MAX) { because(s, "plan: more than %d redirects", REDIRECTS_MAX); return -1; }
             struct redirect *r = &pl->redirects[pl->nr];
@@ -283,7 +369,7 @@ static int parse_plan(struct scratch *s, const char *text, size_t size) {
             if (!v || l2 >= sizeof num || field(&p, nl, &l3)) { because(s, "plan: bad end line"); return -1; }
             memcpy(num, v, l2);
             num[l2] = 0;
-            if (strtol(num, NULL, 10) != pl->n) { because(s, "plan: %d edits, its end says %s", pl->n, num); return -1; }
+            if (strtol(num, NULL, 10) != pl->n + pl->nopt) { because(s, "plan: %d edits, its end says %s", pl->n + pl->nopt, num); return -1; }
             ended = 1;
         } else {
             because(s, "plan: unknown line kind on line %d", lines);
@@ -341,6 +427,101 @@ static void thread_names(char *out, size_t max) {
         len = appendf(out, max, len, "%s%s", len ? "," : "", comm);
     }
     closedir(d);
+}
+
+/* The option's switch: on only while its file holds `<key> = 1` (the last
+ * line naming the key; a `#` starts a comment). A file that cannot be read
+ * is off; one that is not there simply off. */
+static int switch_on(struct scratch *s) {
+    struct plan *pl = &s->plan;
+    size_t n;
+    if (read_file(pl->opt_file, s->conf, sizeof s->conf - 1, &n) < 0) {
+        if (errno != ENOENT) snprintf(pl->opt_off, sizeof pl->opt_off, "%s: %s", pl->opt_file, strerror(errno));
+        return 0;
+    }
+    s->conf[n] = 0;
+    int on = 0;
+    size_t klen = strlen(pl->opt_key);
+    for (char *l = s->conf; l && *l;) {
+        char *nl = strchr(l, '\n'), *hash;
+        if (nl) *nl = 0;
+        if ((hash = strchr(l, '#'))) *hash = 0;
+        while (*l == ' ' || *l == '\t') l++;
+        if (strncmp(l, pl->opt_key, klen) == 0) {
+            char *v = l + klen;
+            while (*v == ' ' || *v == '\t') v++;
+            if (*v == '=') {
+                v++;
+                while (*v == ' ' || *v == '\t') v++;
+                char *e = v + strlen(v);
+                while (e > v && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) e--;
+                on = e - v == 1 && *v == '1';
+            }
+        }
+        l = nl ? nl + 1 : NULL;
+    }
+    return on;
+}
+
+/* The option, by its switch: on, its edits join the plan's, after them. */
+static int options(struct scratch *s) {
+    struct plan *pl = &s->plan;
+    if (!pl->has_opt || !(pl->opt_on = switch_on(s))) return 0;
+    if (pl->n + pl->nopt > EDITS_MAX) { because(s, "%s: more than %d edits with it", pl->opt_key, EDITS_MAX); return -1; }
+    memcpy(&pl->edits[pl->n], pl->opt_edits, (size_t)pl->nopt * sizeof pl->opt_edits[0]);
+    pl->n += pl->nopt;
+    return 0;
+}
+
+/* The option's payload, while its switch is on: whole pages of its own,
+ * after every part of the program. */
+static int place_map(struct scratch *s, const struct image *img) {
+    struct plan *pl = &s->plan;
+    long psz = sysconf(_SC_PAGESIZE);
+    if (!pl->opt_on || !pl->has_map) return 0;
+    if (psz <= 0 || pl->map_vaddr % (uintptr_t)psz || pl->map_len > UINTPTR_MAX - pl->map_vaddr) {
+        because(s, "%s: 0x%lx is not a page's address", pl->map_name, (unsigned long)pl->map_vaddr);
+        return -1;
+    }
+    for (int j = 0; j < img->phnum; j++) {
+        const ElfW(Phdr) *p = &img->phdr[j];
+        if (p->p_type == PT_LOAD && pl->map_vaddr < p->p_vaddr + p->p_memsz + (uintptr_t)psz) {
+            because(s, "%s: 0x%lx is not after the program", pl->map_name, (unsigned long)pl->map_vaddr);
+            return -1;
+        }
+    }
+    pl->map_want = img->base + pl->map_vaddr;
+    return 0;
+}
+
+/* The payload's pages: mapped at exactly map_want, filled, then read,
+ * write and execute (its data shares a page with its code). 0 when mapped
+ * (or none wanted). */
+static size_t map_size(const struct plan *pl, long psz) { return (pl->map_len + (size_t)psz - 1) & ~(size_t)(psz - 1); }
+static int map_payload(struct scratch *s, long psz) {
+    struct plan *pl = &s->plan;
+    if (!pl->map_want) return 0;
+    size_t len = map_size(pl, psz);
+    void *m = mmap((void *)pl->map_want, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (m == MAP_FAILED) { because(s, "%s: 0x%lx cannot be mapped: %s", pl->map_name, (unsigned long)pl->map_vaddr, strerror(errno)); return -1; }
+    if ((uintptr_t)m != pl->map_want) {
+        munmap(m, len);
+        because(s, "%s: 0x%lx is taken", pl->map_name, (unsigned long)pl->map_vaddr);
+        return -1;
+    }
+    memcpy(m, pl->map_bytes, pl->map_len);
+    if (memcmp(m, pl->map_bytes, pl->map_len) != 0 || mprotect(m, len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        int err = errno;
+        munmap(m, len);
+        because(s, "%s: mprotect executable: %s", pl->map_name, strerror(err));
+        return -1;
+    }
+    pl->map_at = m;
+    return 0;
+}
+static void unmap_payload(struct plan *pl, long psz) {
+    if (pl->map_at) munmap(pl->map_at, map_size(pl, psz));
+    pl->map_at = NULL;
 }
 
 /* Every region inside one file-backed PT_LOAD part, no two overlapping. */
@@ -413,8 +594,9 @@ static int apply(struct scratch *s) {
             return -1;
         }
     }
+    if (map_payload(s, psz) < 0) return -1;
     int n = pages_of(pl, pages, psz);
-    if (n < 0) { because(s, "edit pages: too many, or one in two segments"); return -1; }
+    if (n < 0) { unmap_payload(pl, psz); because(s, "edit pages: too many, or one in two segments"); return -1; }
     int opened = 0;
     for (; opened < n; opened++) {
         if (mprotect((void *)pages[opened].at, (size_t)psz, PROT_READ | PROT_WRITE | (pages[opened].prot & PROT_EXEC)) != 0) break;
@@ -427,6 +609,7 @@ static int apply(struct scratch *s) {
                 (void)!write(2, msg, sizeof msg - 1);
                 abort();
             }
+        unmap_payload(pl, psz);
         because(s, "mprotect writable: %s", strerror(err));
         return -1;
     }
@@ -455,7 +638,7 @@ static int apply(struct scratch *s) {
             }
         bad = "mprotect: a page did not take its protection back; the stock bytes are back";
     }
-    if (bad) { because(s, "%s", bad); return -1; }
+    if (bad) { unmap_payload(pl, psz); because(s, "%s", bad); return -1; }
     return 0;
 }
 
@@ -467,7 +650,22 @@ static void report(struct scratch *s, int applied) {
                   (long)getpid(), applied ? "true" : "false", threads(s), names);
     for (int i = 0; applied && i < s->plan.n && len < sizeof s->out - 64; i++)
         len = appendf(s->out, sizeof s->out, len, "%s\"%s\"", i ? "," : "", s->plan.edits[i].name);
-    len = appendf(s->out, sizeof s->out, len, "],\"why\":\"");
+    if (applied && s->plan.map_at) len = appendf(s->out, sizeof s->out, len, ",\"%s\"", s->plan.map_name);
+    len = appendf(s->out, sizeof s->out, len, "],\"options\":{");
+    if (s->plan.has_opt) {
+        const struct plan *pl = &s->plan;
+        len = appendf(s->out, sizeof s->out, len, "\"%s\":\"%s", pl->opt_key, pl->opt_on ? (applied ? "applied" : "not applied") : "off");
+        if (!pl->opt_on && pl->opt_off[0]) {
+            len = appendf(s->out, sizeof s->out, len, " (");
+            for (const char *c = pl->opt_off; *c && len + 8 < sizeof s->out; c++) {
+                if (*c == '"' || *c == '\\') s->out[len++] = '\\';
+                s->out[len++] = (unsigned char)*c < 0x20 ? ' ' : *c;
+            }
+            len = appendf(s->out, sizeof s->out, len, ")");
+        }
+        len = appendf(s->out, sizeof s->out, len, "\"");
+    }
+    len = appendf(s->out, sizeof s->out, len, "},\"why\":\"");
     for (const char *c = applied ? "" : s->why; *c && len + 5 < sizeof s->out; c++) {
         if (*c == '"' || *c == '\\') s->out[len++] = '\\';
         s->out[len++] = (unsigned char)*c < 0x20 ? ' ' : *c;
@@ -478,7 +676,8 @@ static void report(struct scratch *s, int applied) {
         int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOFOLLOW);
         if (fd >= 0) { (void)!write(fd, s->out, len); close(fd); }
     }
-    int l = applied ? snprintf(s->line, sizeof s->line, "wocpatch: applied %d edits in memory\n", s->plan.n)
+    int l = applied ? snprintf(s->line, sizeof s->line, "wocpatch: applied %d edits in memory%s%s%s\n", s->plan.n,
+                               s->plan.opt_on ? " (" : "", s->plan.opt_on ? s->plan.opt_key : "", s->plan.opt_on ? " on)" : "")
                     : snprintf(s->line, sizeof s->line, "wocpatch: not applied, the program runs as it ships: %s\n", s->why);
     if (l > 0) (void)!write(2, s->line, (size_t)(l < (int)sizeof s->line ? l : (int)sizeof s->line - 1));
 }
@@ -602,7 +801,7 @@ __attribute__((constructor)) static void wocpatch_init(void) {
         if (l > 0) (void)!write(2, s->line, (size_t)(l < (int)sizeof s->line ? l : (int)sizeof s->line - 1));
     } else if (build_id(&img, &id, &idlen) == 0 && idlen == s->plan.build_id_len &&
                memcmp(id, s->plan.build_id, idlen) == 0) {
-        if (place(s, &img) < 0 || apply(s) < 0) {
+        if (options(s) < 0 || place(s, &img) < 0 || place_map(s, &img) < 0 || apply(s) < 0) {
             report(s, 0);
         } else {
             memcpy(active, s->plan.redirects, sizeof active);

@@ -279,6 +279,28 @@ Not yet measured on a car: the unit's VPP with a part, the packed picture
 and the CPU and GPU cost. `waze-on-cluster.conf` has the details for each
 key.
 
+### Experimental: two-finger touch in CarPlay (multitouch)
+
+Pinch to zoom and rotate CarPlay maps on the centre screen, for CarPlay
+22.28.3 only, off by default. It is MareXcodemaster's
+[iDrive 7 CarPlay Multitouch](https://github.com/MareXcodemaster/idrive7-carplay-multitouch)
+(MIT, credited in `patch/multitouch.js`), applied in carplay's memory with
+the map patch; nothing is written to carplay or `/etc` (PATCH.md
+"Multitouch").
+
+**Turning it on.** Add the line to `/var/opt/waze-on-cluster/features.conf`:
+
+```
+multitouch = 1
+```
+
+It takes effect at carplay's next start (the next head-unit start).
+`/run/woc-preload/carplay.result` then has `"multitouch":"applied"`. To turn
+it off, `multitouch = 0` (or remove the line) and start the head unit
+again. If carplay's patch cannot be applied with it, that start runs
+CarPlay as it ships (no cluster map); the result says why. Not tested
+with an iPhone.
+
 ### Logs
 
 For a report, use the app's **Logs** page (Maps on cluster README, "Logs

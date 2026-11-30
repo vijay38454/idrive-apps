@@ -47,7 +47,19 @@ test('a plan of the stock build: the record on trial, the overlay reads patched,
     assert.strictEqual(inmem.kind('carplay'), 'unproven');
     assert.deepStrictEqual(rec.edits, ['variant', 'selfstart', 'res-mm', 'res-px', 'res-safe1', 'res-safe2', 'mapurl-1', 'mapurl-2', 'showui-1', 'showui-2']);
     const text = fs.readFileSync(P.plan, 'utf8');
-    assert(/^wocplan 1\nbuild-id 5de62156575d737391ea42254e778a97dbbb51f8\n/.test(text) && /\nend 11\n$/.test(text));
+    /* The multitouch option (PATCH.md "Multitouch"), this build's only, last;
+     * counted in the end line, not among the edits a run holds. */
+    assert(/^wocplan 1\nbuild-id 5de62156575d737391ea42254e778a97dbbb51f8\n/.test(text) &&
+        /\noption multitouch \S+\/features\.conf\noption-map multitouch mt-payload 560000 [0-9a-f]{3418}\noption-edit multitouch mt-report 9f9a0 4156415541 e95b064c00\noption-edit multitouch mt-register 20d0c9 e8629d0100 e86d333500\nend 13\n$/.test(text), text.slice(-400));
+    const pp = inmem.parsePlan(text), mt = require('../multitouch.js');
+    assert.strictEqual(pp.edits.length, 11, 'the option is not among the edits');
+    assert(pp.option.map.va === 0x560000 && pp.option.map.bytes.equals(mt.PAYLOAD) && pp.option.edits.map((e) => e.name).join() === 'mt-report,mt-register');
+    assert.strictEqual(require('crypto').createHash('sha256').update(pp.option.map.bytes).digest('hex'), '6b1054ec4ba8583297db8907feecc601d62afa6c1697224504f14babe477d6de',
+        'the payload MareXcodemaster\'s patch.json appends from file offset 0x353000');
+    /* Without the option lines, the plan is exactly the one before it. */
+    const plain = text.split('\n').filter((l) => !/^option/.test(l)).join('\n').replace(/\nend 13\n$/, '\nend 11\n');
+    const p0 = inmem.parsePlan(plain);
+    assert(!p0.err && !p0.option && JSON.stringify(p0.edits) === JSON.stringify(pp.edits));
     assert(text.indexOf('edit variant 2ba4f0 ecf2f7ff bcf2f7ff\n') > 0, 'Edit 1 at its PATCH.md site');
     const o = cp.execFileSync(process.execPath, [path.join(__dirname, '..', 'carplay_patch.js'), 'overlay', '--target', T, '--plan', P.plan], { encoding: 'utf8' });
     assert(/^variant:\s+PATCHED -> IC_HIGH/m.test(o) && /^selfstart:\s+SELF-START/m.test(o) && /^showui:\s+PATCHED/m.test(o) && /^overlay:\s+ok$/m.test(o), o);

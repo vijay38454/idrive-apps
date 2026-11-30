@@ -849,14 +849,17 @@ function regionNames(c, fps) {
  * check tells a process running another mode's sink apart). Each region
  * lies in one file-backed PT_LOAD part. { text, edits (the regions that
  * change) } or { err }. */
-function planText(buf, out, c, fps) { return planOf(buf, out, regions(c, fps), regionNames(c, fps), c.loc.buildId); }
+function planText(buf, out, c, fps) { return planOf(buf, out, regions(c, fps), regionNames(c, fps), c.loc.buildId, undefined, true); }
 
 /* The plan of the edit regions rs ([[offset, length]], named by `names`)
  * between `buf` and its edited image `out`, for the build `id` (aapd's
  * plan is made here too), with a `redirect <from> <to>` line for each of
  * `redirects` ([[from, to]], absolute paths: a read of `from` opens `to`
- * once the edits are applied). { text, edits } or { err }. */
-function planOf(buf, out, rs, names, id, redirects) {
+ * once the edits are applied). With `options` (carplay's plan), the
+ * option lines of multitouch.js for the one build they are for (PATCH.md
+ * "Multitouch"), counted in the end line; none for any other build, whose
+ * plan stays the one before them. { text, edits } or { err }. */
+function planOf(buf, out, rs, names, id, redirects, options) {
     var elf = locator.elf.parseElf(buf), lines = ['wocplan 1', 'build-id ' + id], edits = [];
     if (!elf.load || !id) return { err: 'no ELF load segments or no build-id' };
     for (var i = 0; i < rs.length; i++) {
@@ -872,7 +875,9 @@ function planOf(buf, out, rs, names, id, redirects) {
         if (!redirects[r].every(function (f) { return /^\/[^\s\0]{1,126}$/.test(f); })) return { err: 'redirect ' + redirects[r].join(' ') + ': not two absolute paths' };
         lines.push('redirect ' + redirects[r].join(' '));
     }
-    lines.push('end ' + rs.length);
+    var opt = options ? require('./multitouch.js').optionLines(buf, elf, id) : { lines: [], edits: 0 };
+    lines = lines.concat(opt.lines);
+    lines.push('end ' + (rs.length + opt.edits));
     return { text: lines.join('\n') + '\n', edits: edits };
 }
 

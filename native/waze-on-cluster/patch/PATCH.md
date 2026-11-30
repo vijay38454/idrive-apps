@@ -940,6 +940,70 @@ this version, installed again, never arms the plan over it
 `EnvironmentFile`, so an env file left in `/run` from this boot is never
 read.
 
+### Multitouch
+
+Two-finger touch on the centre screen in CarPlay (pinch to zoom and rotate
+in CarPlay maps), off by default. It is MareXcodemaster's
+[idrive7-carplay-multitouch](https://github.com/MareXcodemaster/idrive7-carplay-multitouch)
+(MIT; ported from the fork robertnisipeanu/idrive7-carplay-multitouch,
+commit ab1d07e), applied in memory as an option of carplay's plan instead
+of as his patched copy of carplay and his systemd drop-in: carplay, `/` and
+`/etc` are not written, no second binary, no Node at carplay's start.
+`multitouch.js` holds his payload (his code, built from his
+`patch/multitouch.c`; no byte of carplay), its MIT notice and his two
+edits. They are for one build only, 22.28.3 (build-id
+`5de62156575d737391ea42254e778a97dbbb51f8`, SHA-256 `ddb33e33...3e50`);
+the plan of any other build has no option lines and is the plan before
+them.
+
+```
+option multitouch /var/opt/waze-on-cluster/features.conf
+option-map multitouch mt-payload 560000 4885ff0f94c0...   (0x6ad bytes)
+option-edit multitouch mt-report 9f9a0 4156415541 e95b064c00
+option-edit multitouch mt-register 20d0c9 e8629d0100 e86d333500
+end 13
+```
+
+- `mt-payload`: his payload on a page of its own at carplay's base +
+  0x560000, read, write and execute (its data shares the page with its
+  code), the address his code and his edits are built for: it finds
+  carplay's base from its own address, so it is not moved. The library maps
+  it there or nowhere (`MAP_FIXED_NOREPLACE`, and the address mmap returns
+  is checked: the unit's Linux 4.14 takes the flag as a hint). It is after
+  every part of carplay (its data ends at 0x558380).
+- `mt-report`: the first five bytes of carplay's touch-event handler
+  become a jmp to his `mt_report`, which sends a two-contact touch report.
+- `mt-register`: the call that registers the touch screen's HID descriptor
+  calls his `mt_register`, which registers a two-contact descriptor.
+
+**The switch.** `multitouch = 1` in `/var/opt/waze-on-cluster/features.conf`.
+The library reads it at every carplay start; any other value, no line, or
+no file is off, and so is a file it cannot read (the result says why). Off,
+nothing of the option is applied: carplay gets exactly the plan's other
+edits. On, its two edits join the plan's and its payload is mapped first;
+then every edit, the payload included, or none: a site that does not read
+its stock bytes, or the payload's address taken, applies nothing (carplay
+runs as it ships for that start, with no cluster map either), and the
+payload is unmapped again. `/run/woc-preload/carplay.result` says which:
+`"options":{"multitouch":"applied"}` (its edits and `mt-payload` among
+`edits`), `"off"`, or `"not applied"` (`why` says why). The render reads
+features.conf too and logs `"multitouch = 1" left out` once at its start:
+the key is the library's.
+
+**Undo.** The option is part of carplay's plan: boot recovery, which turns
+the plan off after failed starts, turns it off with it; Remove patch and
+`woc-patch.sh off` too. A carplay that runs but whose touch does not work:
+`multitouch = 0` (or the line removed), then a head-unit start
+(`sync; reboot`): the next start runs the plan without it. A
+`systemctl restart carplay.service` power-cycles the head unit anyway
+(`woc-patch.sh`). A plan made by an earlier release has no option lines:
+an install plans again (`patchd.js activate`), and an earlier release's
+install plans its own plan, without them; an earlier release's library
+refuses a plan with them (a line kind it does not know).
+
+Not tested by him with an iPhone (a wireless CarPlay box, Android, only);
+Apple's CarPlay takes pinch and rotate from iOS 26 on.
+
 ### Android Auto in memory
 
 aapd's patch is planned and armed as carplay's (`inmem.js` target

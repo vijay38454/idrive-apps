@@ -450,7 +450,7 @@ function result(name) {
 /* A plan's edits ([{name, va, stock, patched}]), redirects ([[from, to]])
  * and build-id, or { err }. */
 function parsePlan(text) {
-    var lines = text.split('\n'), edits = [], redirects = [], id = null, ended = false;
+    var lines = text.split('\n'), edits = [], redirects = [], id = null, ended = false, option = null;
     if (lines.pop() !== '' || lines[0] !== 'wocplan 1') return { err: 'not a version 1 plan' };
     for (var i = 1; i < lines.length; i++) {
         var f = lines[i].split(' ');
@@ -458,10 +458,15 @@ function parsePlan(text) {
         if (f[0] === 'build-id' && f.length === 2) id = f[1];
         else if (f[0] === 'edit' && f.length === 5) edits.push({ name: f[1], va: parseInt(f[2], 16), stock: Buffer.from(f[3], 'hex'), patched: Buffer.from(f[4], 'hex') });
         else if (f[0] === 'redirect' && f.length === 3 && f[1][0] === '/' && f[2][0] === '/') redirects.push([f[1], f[2]]);
-        else if (f[0] === 'end' && f.length === 2 && Number(f[1]) === edits.length) ended = true;
+        /* An option (PATCH.md "Multitouch"): applied by the library only
+         * while its switch is on, so not among the edits a run holds. */
+        else if (f[0] === 'option' && f.length === 3 && !option && f[2][0] === '/') option = { key: f[1], file: f[2], map: null, edits: [] };
+        else if (f[0] === 'option-map' && f.length === 5 && option && f[1] === option.key && !option.map) option.map = { name: f[2], va: parseInt(f[3], 16), bytes: Buffer.from(f[4], 'hex') };
+        else if (f[0] === 'option-edit' && f.length === 6 && option && f[1] === option.key) option.edits.push({ name: f[2], va: parseInt(f[3], 16), stock: Buffer.from(f[4], 'hex'), patched: Buffer.from(f[5], 'hex') });
+        else if (f[0] === 'end' && f.length === 2 && Number(f[1]) === edits.length + (option ? option.edits.length : 0)) ended = true;
         else return { err: 'bad line ' + (i + 1) };
     }
-    return ended && id && edits.length ? { id: id, edits: edits, redirects: redirects } : { err: 'cut short' };
+    return ended && id && edits.length ? { id: id, edits: edits, redirects: redirects, option: option } : { err: 'cut short' };
 }
 
 /* Parses `systemctl show` properties for one unit into run identity and state. */

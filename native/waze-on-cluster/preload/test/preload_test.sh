@@ -12,7 +12,7 @@ ok() { echo "ok: $*"; }
 bad() { echo "FAIL: $*"; fails=$((fails + 1)); }
 id=$(readelf -n "$BIN" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p')
 set -- $("$BIN" dump)
-mva=$2 mstock=$3; ava=$5 astock=$6
+mva=$2 mstock=$3; ava=$5 astock=$6; tva=$8 tstock=$9; t2va=${11} t2stock=${12}
 mpatched=$(printf 'patched message' | od -An -tx1 | tr -d ' \n')00
 apatched=2a000000
 plan() {   # plan <file> <build-id> <answer stock> [extra line]
@@ -132,6 +132,60 @@ ifs_id=$(readelf -n "$IFS_BIN" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p')
 : > "$W/result"
 out=$(WOC_PATCH_PLAN=$W/p12 WOC_PATCH_RESULT=$W/result LD_PRELOAD=$LIB "$IFS_BIN" "$W/from" 2> "$W/err")
 [ "$out" = "ifstream the copy" ] && grep -q '"applied":true' "$W/result" && ok "redirect: std::ifstream reads the copy" || bad "ifstream: '$out' $(cat "$W/err" "$W/result")"
+
+# The plan's option (PATCH.md "Multitouch"), as carplay's multitouch: a
+# payload mapped at base + 0x400000 and two edits that jump into it (touch()
+# then returns 2b, touch2() 2c), applied only while its switch file says
+# "multitouch = 1", with the plan's edits, every one or none.
+PVA=400000 PAYLOAD=b82b000000c30000b82c000000c3
+jmp() {   # jmp <site vaddr hex> <offset in the payload>: e9 and its rel32, little-endian
+    r=$(( 0x$PVA + $2 - (0x$1 + 5) ))
+    printf 'e9%02x%02x%02x%02x' $((r & 255)) $((r >> 8 & 255)) $((r >> 16 & 255)) $((r >> 24 & 255))
+}
+oplan() {   # oplan <file> <touch stock> [payload vaddr]
+    { echo "wocplan 1"; echo "build-id $id"
+      echo "edit message $mva $mstock $mpatched"; echo "edit answer $ava $astock $apatched"
+      echo "option multitouch $W/features.conf"
+      echo "option-map multitouch mt-payload ${3:-$PVA} $PAYLOAD"
+      echo "option-edit multitouch mt-report $tva $2 $(jmp "$tva" 0)"
+      echo "option-edit multitouch mt-register $t2va $t2stock $(jmp "$t2va" 8)"
+      echo "end 4"; } > "$1"
+}
+PLAIN="patched message 2a 42424242 43434343 payload none"
+TOUCHED="patched message 2a 2b 2c payload rwxp"
+STOCK="$stock 42424242 43434343 payload none"
+EDITS='"edits":\["message","answer"\]'
+out=$(run "$W/p1" touch)
+[ "$out" = "$PLAIN" ] && ok "touch: the plan without the option" || bad "plain: '$out'"
+oplan "$W/o1" "$tstock"
+rm -rf "$W/features.conf"
+out=$(run "$W/o1" touch)
+[ "$out" = "$PLAIN" ] && grep -q "\"applied\":true,.*$EDITS,\"options\":{\"multitouch\":\"off\"}" "$W/result" && grep -q 'applied 2 edits in memory$' "$W/err" \
+    && ok "option, no switch file: off; the plan's edits only, as without the option" || bad "no switch: '$out' $(cat "$W/result")"
+printf 'always_packed = 1\nmultitouch = 0\n' > "$W/features.conf"
+out=$(run "$W/o1" touch)
+[ "$out" = "$PLAIN" ] && grep -q "$EDITS,\"options\":{\"multitouch\":\"off\"}" "$W/result" && ok "option, switch 0: off, the plan's edits only" || bad "switch 0: '$out' $(cat "$W/result")"
+printf '# two fingers\nalways_packed = 1\n  multitouch =  1 \n' > "$W/features.conf"
+out=$(run "$W/o1" touch)
+[ "$out" = "$TOUCHED" ] && grep -q '"applied":true,.*"edits":\["message","answer","mt-report","mt-register","mt-payload"\],"options":{"multitouch":"applied"}' "$W/result" \
+    && grep -q 'applied 4 edits in memory (multitouch on)' "$W/err" && ok "option, switch 1: the payload mapped, its two edits and the plan's applied" || bad "switch 1: '$out' $(cat "$W/result" "$W/err")"
+oplan "$W/o2" 00000000aa
+out=$(run "$W/o2" touch)
+[ "$out" = "$STOCK" ] && grep -q '"applied":false,.*"options":{"multitouch":"not applied"}' "$W/result" && grep -q 'mt-report at .* does not read as' "$W/result" \
+    && ok "option on, one of its sites not stock: nothing applied, no payload" || bad "option mismatch: '$out' $(cat "$W/result")"
+oplan "$W/o3" "$tstock" 1000
+out=$(run "$W/o3" touch)
+[ "$out" = "$STOCK" ] && grep -q 'mt-payload: 0x1000 is not after the program' "$W/result" && ok "option on, a payload address inside the program: nothing applied" || bad "payload inside: '$out' $(cat "$W/result")"
+oplan "$W/o4" "$tstock"; { grep -v '^end ' "$W/o4"; echo "end 2"; } > "$W/o4c"; mv "$W/o4c" "$W/o4"
+out=$(run "$W/o4" touch)
+[ "$out" = "$STOCK" ] && grep -q 'its end says 2' "$W/err" && ok "option: an end count without its edits refuses the plan" || bad "option count: '$out' $(cat "$W/err")"
+echo "multitouch = 0" > "$W/features.conf"
+out=$(run "$W/o1" touch)
+[ "$out" = "$PLAIN" ] && ok "option switched off again: the next start has the plan's edits only" || bad "off again: '$out'"
+rm -f "$W/features.conf"; mkdir "$W/features.conf"
+out=$(run "$W/o1" touch)
+[ "$out" = "$PLAIN" ] && grep -q '"options":{"multitouch":"off (.*features.conf: Is a directory)"}' "$W/result" && ok "option, a switch file that cannot be read: off, and why" || bad "unreadable switch: '$out' $(cat "$W/result")"
+rmdir "$W/features.conf"
 
 # Only the linker's own symbols (_init, _fini, the section bounds) and the
 # open functions the redirects take.

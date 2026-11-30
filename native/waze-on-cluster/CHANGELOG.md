@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Experimental, off by default: two-finger touch in CarPlay (pinch and
+rotate in CarPlay maps) on CarPlay 22.28.3, with `multitouch = 1` in
+features.conf, read at each CarPlay start. It is MareXcodemaster's
+idrive7-carplay-multitouch (MIT), applied in CarPlay's memory with the
+map patch instead of as a patched copy of CarPlay; with the switch off,
+CarPlay gets exactly the edits it had before.
+
 The cluster map comes back by itself, after a blink of about half a
 second, when the phone changes its video stream (for example as a route
 starts); before, it could stay black until the cluster was switched off

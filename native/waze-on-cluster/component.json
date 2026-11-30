@@ -49,6 +49,11 @@
       "mode": "0644"
     },
     {
+      "path": "multitouch.js",
+      "from": "patch/multitouch.js",
+      "mode": "0644"
+    },
+    {
       "path": "aapd_patch.js",
       "from": "patch/aapd_patch.js",
       "mode": "0644"
