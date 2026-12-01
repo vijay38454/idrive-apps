@@ -14,6 +14,8 @@
 #                             every release's patcher and boot recovery against this one's patch
 #   make test-x86             the C++ host tests built and run with the unit's toolchain
 #                             in Docker (x86-64: the SSE2 paths against their scalar twins)
+#   make test-multitouch      the CarPlay multitouch payload built from its source
+#                             and run on recorded touch sequences, in Docker
 #   make test-firmware ROOTFS=<dir>
 #                             DLT capture against the firmware's own dlt-daemon,
 #                             libdlt, dlt-receive, dlt-control and /etc/dlt.conf,
@@ -59,7 +61,7 @@ WOC_SRC = src/main.cpp src/refused.cpp src/video_producer.cpp src/freeze_watch.c
 CR_SRC  = $(CR)/client/client.cpp $(CR)/client/protocol.cpp
 SRC     = $(WOC_SRC) $(CR_SRC) $(CR)/src/config.cpp $(CR)/src/log.cpp $(CR)/src/head_unit.cpp
 
-.PHONY: all test test-bin test-cpp test-node test-x86 test-x86-in-docker test-firmware target target-in-docker test-preload test-preload-in-docker clean
+.PHONY: all test test-bin test-cpp test-node test-x86 test-x86-in-docker test-multitouch test-firmware target target-in-docker test-preload test-preload-in-docker clean
 
 CPP_TESTS = $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/host/udp_probe_test \
 		$(BUILD)/host/map_feed_test $(BUILD)/host/keyframe_wait_test $(BUILD)/host/freeze_watch_test \
@@ -134,6 +136,13 @@ test-x86-in-docker:
 		echo "FAIL: std::condition_variable timed waits hang on iDrive 7 (CLOCK_MONOTONIC libstdc++)" >&2; exit 1; }
 	$(MAKE) -j$(JOBS) test-bin
 	LD_PRELOAD=$(UNIT_CV_PRELOAD) $(MAKE) test-cpp
+
+# The multitouch payload (patch/multitouch/README.md): built from its source
+# in Docker, its harness in check mode on those bytes, and multitouch.js's
+# PAYLOAD the same bytes.
+test-multitouch:
+	sh patch/multitouch/build.sh patch/multitouch/multitouch.c $(BUILD)/multitouch check
+	$(NODE) -e "if (!require('fs').readFileSync('$(BUILD)/multitouch/payload.bin').equals(require('./patch/multitouch.js').PAYLOAD)) { console.error('FAIL: multitouch.js is not the built payload (node patch/multitouch/update.js $(BUILD)/multitouch)'); process.exit(1) } console.log('ok: multitouch.js holds the built payload')"
 
 test-firmware:
 	@test -n "$(ROOTFS)" || { echo "set ROOTFS (a copy of the unit's root file system)"; exit 2; }
