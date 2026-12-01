@@ -41,6 +41,10 @@ gives the phone now starts 8 rows below the map's top (504x432 at 286,8,
 was 504x368 at 286,72); the width and the bottom are unchanged. A car
 patched before shows `Update needed` in the app; one press of CarPlay's
 Patch button and a head-unit restart move the card up.
+## 0.14.25
+
+When the car's clock is behind the time the deploy tool last wrote the head unit's restart list (the clock was set back, or reset by a battery disconnect), CarPlay starts again after a crash, and Android Auto after it ends, instead of staying off until the next start.
+
 ## 0.14.24
 
 On cold starts where the head unit's wall clock is set a few seconds into boot, boot recovery waits briefly for the clock before counting the previous start and arming the patch, so normal parked stops with no shutdown record stay recognised and do not remove a working CarPlay or Android Auto patch.
