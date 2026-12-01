@@ -75,6 +75,21 @@ void mt_report(void *sink,const struct Event *event) {
  u16 ox=*(u16 *)((u8 *)sink+0x40),oy=*(u16 *)((u8 *)sink+0x42);
  int released=0;
  if(!count){for(unsigned i=0;i<2;i++)if(slots[i].valid){slots[i].active=0;released=1;}}
+ /* The BMW display drops a lifted finger from its list without its up, and
+  * may renumber the finger that stays (mgu-render's PROTOCOL.md, touch.c).
+  * Its two rules, in its order: one finger reported while one is held is
+  * that finger, whatever its id; then a held finger missing from the event
+  * lost its up: it is let go, sent once not touching where it was. */
+ if(count){
+  const struct Contact *c=event->begin;
+  if(count==1&&c->gesture<=2&&slots[0].valid+slots[1].valid==1)slots[slots[1].valid].id=c->id;
+  for(unsigned i=0;i<2;i++){
+   if(!slots[i].valid)continue;
+   int seen=0;
+   for(usize n=0;n<count;n++)if(c[n].id==slots[i].id)seen=1;
+   if(!seen){slots[i].active=0;released=1;}
+  }
+ }
  for(usize n=0;n<count;n++){
   const struct Contact *c=event->begin+n;
   if(c->gesture>2)continue;
@@ -85,7 +100,8 @@ void mt_report(void *sink,const struct Event *event) {
    if(k>=0){slots[k].valid=1;slots[k].id=c->id;}
   }
   if(k<0)continue;
-  slots[k].x=coord(c->x,ox,width);slots[k].y=coord(c->y,oy,height);
+  /* an up is sent where the finger was last down, not where the up says */
+  if(c->gesture!=1){slots[k].x=coord(c->x,ox,width);slots[k].y=coord(c->y,oy,height);}
   slots[k].active=c->gesture!=1;
   if(!slots[k].active)released=1;
  }

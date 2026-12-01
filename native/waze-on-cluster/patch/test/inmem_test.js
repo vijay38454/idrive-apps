@@ -50,12 +50,12 @@ test('a plan of the stock build: the record on trial, the overlay reads patched,
     /* The multitouch option (PATCH.md "Multitouch"), this build's only, last;
      * counted in the end line, not among the edits a run holds. */
     assert(/^wocplan 1\nbuild-id 5de62156575d737391ea42254e778a97dbbb51f8\n/.test(text) &&
-        /\noption multitouch \S+\/features\.conf\noption-map multitouch mt-payload 560000 [0-9a-f]{3418}\noption-edit multitouch mt-report 9f9a0 4156415541 e95b064c00\noption-edit multitouch mt-register 20d0c9 e8629d0100 e86d333500\nend 13\n$/.test(text), text.slice(-400));
+        /\noption multitouch \S+\/features\.conf\noption-map multitouch mt-payload 560000 [0-9a-f]{3706}\noption-edit multitouch mt-report 9f9a0 4156415541 e95b064c00\noption-edit multitouch mt-register 20d0c9 e8629d0100 e8fb333500\nend 13\n$/.test(text), text.slice(-400));
     const pp = inmem.parsePlan(text), mt = require('../multitouch.js');
     assert.strictEqual(pp.edits.length, 11, 'the option is not among the edits');
     assert(pp.option.map.va === 0x560000 && pp.option.map.bytes.equals(mt.PAYLOAD) && pp.option.edits.map((e) => e.name).join() === 'mt-report,mt-register');
-    assert.strictEqual(require('crypto').createHash('sha256').update(pp.option.map.bytes).digest('hex'), '6b1054ec4ba8583297db8907feecc601d62afa6c1697224504f14babe477d6de',
-        'the payload MareXcodemaster\'s patch.json appends from file offset 0x353000');
+    assert.strictEqual(require('crypto').createHash('sha256').update(pp.option.map.bytes).digest('hex'), 'e0827db14bcc511feb302b50769279161767d783335f153d6c630edb7424d12c',
+        'the payload built from multitouch/multitouch.c (multitouch/README.md)');
     /* Without the option lines, the plan is exactly the one before it. */
     const plain = text.split('\n').filter((l) => !/^option/.test(l)).join('\n').replace(/\nend 13\n$/, '\nend 11\n');
     const p0 = inmem.parsePlan(plain);

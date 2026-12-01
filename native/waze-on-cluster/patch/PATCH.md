@@ -950,17 +950,18 @@ commit ab1d07e), applied in memory as an option of carplay's plan instead
 of as his patched copy of carplay and his systemd drop-in: carplay, `/` and
 `/etc` are not written, no second binary, no Node at carplay's start.
 `multitouch.js` holds his payload (his code, built from his
-`patch/multitouch.c`; no byte of carplay), its MIT notice and his two
-edits. They are for one build only, 22.28.3 (build-id
+`patch/multitouch.c`, kept in `multitouch/` with one change: a finger the
+display drops without its up is let go; no byte of carplay), its MIT
+notice and his two edits. They are for one build only, 22.28.3 (build-id
 `5de62156575d737391ea42254e778a97dbbb51f8`, SHA-256 `ddb33e33...3e50`);
 the plan of any other build has no option lines and is the plan before
 them.
 
 ```
 option multitouch /var/opt/waze-on-cluster/features.conf
-option-map multitouch mt-payload 560000 4885ff0f94c0...   (0x6ad bytes)
+option-map multitouch mt-payload 560000 4885ff0f94c0...   (0x73d bytes)
 option-edit multitouch mt-report 9f9a0 4156415541 e95b064c00
-option-edit multitouch mt-register 20d0c9 e8629d0100 e86d333500
+option-edit multitouch mt-register 20d0c9 e8629d0100 e8fb333500
 end 13
 ```
 

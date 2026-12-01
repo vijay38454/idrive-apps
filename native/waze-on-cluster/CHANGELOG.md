@@ -8,6 +8,11 @@ features.conf, read at each CarPlay start. It is MareXcodemaster's
 idrive7-carplay-multitouch (MIT), applied in CarPlay's memory with the
 map patch instead of as a patched copy of CarPlay; with the switch off,
 CarPlay gets exactly the edits it had before.
+Two-finger touch no longer leaves a finger held down when the centre
+screen drops a lifted finger without its lift: that finger is let go at
+once, a finger the screen renumbers stays the same finger, and a lift is
+sent where the finger was last down. The payload is now built from its
+source in the repository (`patch/multitouch/`, `make test-multitouch`).
 
 The cluster map comes back by itself, after a blink of about half a
 second, when the phone changes its video stream (for example as a route
