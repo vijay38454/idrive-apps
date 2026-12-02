@@ -84,6 +84,11 @@ A **target** is one slot with one scene. On iDrive 7:
 | `panel` | 0x203 | 1920x720 | the whole cluster, over the gauges |
 | `hud` | 0x323 | 800x480 | the head-up display |
 
+The older HUD (seen on a 1 Series F40) is slot 0x373. It is not found by
+itself, as such a car lists 0x323 too: set `hud_slot = 0x373`,
+`hud_size = 480x240` and `hud_yield_slots = 0x371,0x372` in the local conf.
+`hud` takes no other slot.
+
 iDrive 8's targets are in "iDrive 8". The service's `hello` event names the
 targets and their sizes.
 
@@ -201,9 +206,10 @@ within one budget (`src/governor.h`, `kit/upload_pacer.h`):
 - **What the log keeps.** One `INCIDENT` line each time a shown target is
   lost (why, the cap and ceiling, how long it was shown) and when it is
   back (put back after a lock, asked for in full, or shown again by the
-  cluster). On a removal, the 30 s before it second by second: KB written,
-  budget holds, offer-to-flush time and the deepest TCP send queue on the
-  head unit with its peer (read every 5 s); once a minute, a summary of the same. In the car
+  cluster). On a removal, and when the display service goes away while a
+  target is shown, the 30 s before it second by second: KB written, budget
+  holds, offer-to-flush time and the deepest TCP send queue on the head
+  unit with its peer (read every 5 s); once a minute, a summary of the same. In the car
   logs none of these rose reliably before a removal, so none steers the
   cap.
 - Within the cap the top layers write first. A video frame whose exact

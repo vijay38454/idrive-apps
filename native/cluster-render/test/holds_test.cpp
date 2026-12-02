@@ -86,6 +86,17 @@ int main()
         TargetSpec h;
         h.name = "hud"; h.slot = 0x323; h.scene_id = 0x01000400;
         ok("hud: slot 0x323 taken, with the HUD's share", hud_rules(&h, &err) && h.share);
+        TargetSpec old;
+        old.name = "hud"; old.slot = 0x373; old.scene_id = 0x01000400;
+        ok("hud: the older HUD's slot 0x373 taken, with the HUD's share", hud_rules(&old, &err) && old.share);
+        TargetSpec near;
+        near.name = "hud"; near.slot = 0x324; near.scene_id = 0x01000400;
+        ok("hud: slot 0x324 refused", !hud_rules(&near, &err) && !near.share &&
+                                          err.find("hud_slot 0x324") != std::string::npos);
+        TargetSpec old_taking;
+        old_taking.name = "hud"; old_taking.slot = 0x373; old_taking.scene_id = 0x01000400;
+        old_taking.take_over_stock = true;
+        ok("hud: a take-over on 0x373 refused too", !hud_rules(&old_taking, &err) && !old_taking.share);
         TargetSpec scene;
         scene.name = "hud"; scene.slot = 0x323; scene.scene_id = 0x010004f0;
         ok("hud: another scene id (the map's) refused", !hud_rules(&scene, &err) && !scene.share);

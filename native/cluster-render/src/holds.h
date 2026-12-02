@@ -55,11 +55,12 @@ const uint32_t kSmallClass = 1024;
  * (move_hold). */
 const uint64_t kSmallFirstSlot = 0x103;
 
-/* The HUD's slot and scene on iDrive 7 (README.md "The HUD"). */
-const uint64_t kHudSlot = 0x323, kHudScene = 0x01000400;
+/* The HUD's slot and scene on iDrive 7 (README.md "The HUD"); the older
+ * HUD's slot, set by hand (seen on a 1 Series F40, which lists 0x323 too). */
+const uint64_t kHudSlot = 0x323, kHudOldSlot = 0x373, kHudScene = 0x01000400;
 
-/* The iDrive 7 HUD's rules for t, the hud target: only slot kHudSlot with
- * scene kHudScene, never
+/* The iDrive 7 HUD's rules for t, the hud target: only slot kHudSlot or
+ * kHudOldSlot with scene kHudScene, never
  * taking a slot from the stock HMI; then its layers write from the HUD's
  * share of the budget. False,
  * with *why, for any other slot or a take-over: the HUD is left out. */
