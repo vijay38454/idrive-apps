@@ -5651,8 +5651,75 @@ static void wake_republish()
     }
 }
 
+/* main15: the car's 2 Dec 44.0-46.17 s boot. Our wake republish; the KOMBI
+ * removes the map ~56 ms after it and shows it again 2117 ms after it. Both
+ * holds stay asked for through that gap: BMW's card gets no way in.
+ * Controls: the same removal with no republish of ours, and a map not back
+ * within kNotMappedMs, release both as before. */
+static void guide_hold_through_republish()
+{
+    enum { kBack, kNoRepublish, kNotBack };
+    for (int c = kBack; c <= kNotBack; c++) {
+        PairRig r;
+        r.crows(kTopSlot, 2, {{kBox, 1, 0}, {kBelt, 3, 1024}});
+        r.show_map();
+        r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);
+        r.rows(kMapSlot, 2, {{kHmiMap, 0}, {kMapScene, 1}});
+        r.pass();
+        r.table(1, 3, 3, 3);
+        r.m.on_shown(kGuideScene, r.now);
+        r.m.on_parked(kSmallScene, r.now);
+        r.pass(1000);
+        calls.clear();
+        if (c != kNoRepublish) {
+            r.m.on_participant("00000000-0000-0000-0000-000000000004", r.now);
+            bool republished = false;
+            for (int n = 0; n < 1000 && !republished; n++) {
+                r.pass();
+                for (const std::string &call : calls)
+                    republished = republished || call == "publish map";
+            }
+        }
+        const int64_t at = r.now;
+        calls.clear();
+        r.pass(50);
+        r.rows(kMapSlot, 2, {{kHmiMap, 0}, {kMapScene, 0}});
+        r.m.on_lost(kMapScene, "removed", r.now);
+        bool released = false;
+        while (r.now - at < 2117) {
+            r.pass();
+            released = released || has(joined(), "release guide");
+        }
+        if (c == kNoRepublish) {
+            ok("hold through republish: the same removal with no republish of ours releases both holds",
+               released && r.state(GuideRig::kGuide) == TargetState::Idle &&
+                   r.state(PairRig::kSmall) == TargetState::Idle);
+            continue;
+        }
+        if (c == kNotBack) {
+            r.pass(1000);
+            ok("hold through republish: the map not back within kNotMappedMs: both holds released",
+               !released && has(joined(), "release guide") && r.state(GuideRig::kGuide) == TargetState::Idle &&
+                   r.state(PairRig::kSmall) == TargetState::Idle);
+            continue;
+        }
+        ok("hold through republish: the KOMBI's removal 50 ms after our republish: neither hold released in the gap",
+           !released && r.state(GuideRig::kGuide) == TargetState::Shown &&
+               r.state(PairRig::kSmall) == TargetState::Parked);
+        r.m.on_subscription(kMapScene, true, false, kRenderer, r.now);   /* the KOMBI's renderer, again */
+        r.rows(kMapSlot, 2, {{kHmiMap, 0}, {kMapScene, 1}});
+        r.m.on_shown(kMapScene, r.now);
+        r.pass(15000);
+        const std::string after = joined();
+        ok("hold through republish: the map back at 2117 ms: no take-over, no release, the hold shown",
+           r.state(0) == TargetState::Shown && !has(after, "take over") && !has(after, "release guide") &&
+               r.state(GuideRig::kGuide) == TargetState::Shown);
+    }
+}
+
 int main()
 {
+    guide_hold_through_republish();
     wake_republish();
     incident_lines();
     refcount_and_linger();

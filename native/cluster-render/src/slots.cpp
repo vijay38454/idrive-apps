@@ -331,7 +331,16 @@ void SlotManager::follow(int64_t now_ms)
             t.lock_hold = false;
         if (t.kept)
             t.lock_hold = true;
-        const bool lead_on = lead >= 0 && (t_[lead].status.state == TargetState::Shown ||
+        /* The map removed by the display within kOwnResendMs of our own
+         * republish (removal_evidence()): back in ~2 s, so held through
+         * that gap, kNotMappedMs at most (car, 2 Dec: released there, BMW's
+         * card took the slot for 48 s). */
+        const Target *l = lead >= 0 ? &t_[lead] : nullptr;
+        const bool resend_gap = l && l->wanted && l->removed_ms >= 0 && l->republished_ms >= 0 &&
+                                l->removed_ms >= l->republished_ms &&
+                                l->removed_ms - l->republished_ms <= kOwnResendMs &&
+                                now_ms - l->removed_ms < kNotMappedMs;
+        const bool lead_on = lead >= 0 && (t_[lead].status.state == TargetState::Shown || resend_gap ||
                                            (lead_kept && (t.kept || (t.requested && (t.lock_hold || locked(i))))));
         /* A small scene, and a hold whose slot comes from the table, do not
          * follow the box (car Test 5d, 15:53:21: the box mapped again

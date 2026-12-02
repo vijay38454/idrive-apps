@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The turn-card holds stay held while the cluster drops our map for ~2 s just after our own republish (3 s at most), so BMW's turn card no longer blinks in at start-up.
+
 When BMW's own navigation wakes while our map is shown (the first Apple or
 Google route change after a head-unit start: its navigation joins our
 RAMSES client), our map is published again once it is quiet, 4 s after the
