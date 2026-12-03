@@ -38,11 +38,11 @@ inline std::vector<uint8_t> string_arg(const std::string &s)
     return b;
 }
 
-/* destroyInputRelay's reply: InputRelayError, a UInt32. false when the
- * payload is shorter. */
+/* destroyInputRelay's reply: InputRelayError, a UInt32. false for any
+ * other length. */
 inline bool reply_error(const uint8_t *p, size_t n, uint32_t *error)
 {
-    if (n < 4) return false;
+    if (n != 4) return false;
     *error = uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
     return true;
 }

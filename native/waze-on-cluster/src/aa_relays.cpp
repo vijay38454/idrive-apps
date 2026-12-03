@@ -81,10 +81,11 @@ int destroy(const char *uuid)
     }
     uint32_t error = 0;
     const auto p = r->get_payload();
+    const size_t n = p ? p->get_length() : 0;
     if (r->get_message_type() != vsomeip::message_type_e::MT_RESPONSE || r->get_return_code() != vsomeip::return_code_e::E_OK ||
-        !aa_relays::reply_error(p->get_data(), p->get_length(), &error)) {
+        !aa_relays::reply_error(p ? p->get_data() : nullptr, n, &error)) {
         std::printf("relay %s: refused (message type 0x%02x, return code 0x%02x, %u bytes)\n", uuid,
-                    unsigned(r->get_message_type()), unsigned(r->get_return_code()), unsigned(p->get_length()));
+                    unsigned(r->get_message_type()), unsigned(r->get_return_code()), unsigned(n));
         return 5;
     }
     std::printf("relay %s: %s\n", uuid,
@@ -100,6 +101,8 @@ int destroy(const char *uuid)
 
 int main()
 {
+    /* A line at a time: the watcher logs what came before a kill at its timeout. */
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
     app = vsomeip::runtime::get()->create_application("woc-aa-relays");
     if (!app || !app->init()) {
         std::printf("relays: the vsomeip application did not initialise\n");

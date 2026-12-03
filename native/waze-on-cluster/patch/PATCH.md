@@ -1575,7 +1575,9 @@ recmgr and crash-handler lists do not name it. So its end matters only to
 recmgr, which restarts the head unit for a service it does not list, and,
 for a core dump, to the crash handler. `patchd` never restarts aapd: an
 aapd started while the head unit runs gets no touch or iDrive controller
-input until the next head-unit start. So Patch, Remove patch, Zoom and the
+input until the next head-unit start, unless its input relays are freed
+first ("Input after a restart"), which the watcher does but which no car
+with a phone attached has confirmed. So Patch, Remove patch, Zoom and the
 turn card each wait for the next head-unit start (the app's **Restart head
 unit**), `/dev/shm/waze-on-cluster/aa-pending`
 marking it with what aapd runs until then (`run`: its density and turn
@@ -1660,8 +1662,8 @@ logs what it said (`aapd's input relays: ...`) and starts aapd whatever
 came of it, once per scheduled start. It links the unit's
 `libvsomeip3.so.3` through the stub of the shared renderer's
 `dcsm/abi/libvsomeip3.so.3.symbols` and its vsomeip 3.1.37.1 headers
-(`../cluster-render/dcsm/DCSM.md`, "Build and ABI"). `patchd`'s
-activation kill of aapd and the boot steps do not run it.
+(`../cluster-render/dcsm/DCSM.md`, "Build and ABI"). The boot steps do
+not run it.
 
 ## Boot recovery
 

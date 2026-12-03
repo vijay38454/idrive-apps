@@ -408,7 +408,7 @@ It remounts `/` read-write only for the write.
 make test                         # host tests
 make test-preload                 # libwocpatch.so against a test program, with the unit's toolchain in Docker
 make test-x86                     # the C++ tests with the unit's toolchain in Docker (SSE2 paths)
-make target                       # build/target/waze-on-cluster in Docker, imports checked
+make target                       # build/target/waze-on-cluster and woc-aa-relays in Docker, imports checked
 make test-firmware ROOTFS=<dir>   # DLT capture against the unit's own dlt-daemon in Docker
 ```
 

@@ -41,6 +41,7 @@ int main()
     ok("reply 00000004: no relay, freed", aa_relays::reply_error(none, 4, &e) && e == 4 && aa_relays::freed(e));
     ok("reply 00000002: not freed", aa_relays::reply_error(other, 4, &e) && e == 2 && !aa_relays::freed(e));
     ok("a reply shorter than a UInt32 is no reply", !aa_relays::reply_error(none, 3, &e));
+    ok("a reply longer than a UInt32 is no reply", !aa_relays::reply_error(none, 5, &e));
 
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

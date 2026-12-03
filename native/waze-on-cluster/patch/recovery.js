@@ -823,7 +823,7 @@ function freeInputRelays(t, cb, deps) {
         var as = ' (as ' + id.user + ':' + id.group + ')';
         run(helper, [], { uid: id.uid, gid: id.gid, timeout: AA_RELAYS_MS, killSignal: 'SIGKILL' }, function (err2, out2) {
             if (!err2) { cb(null, said(out2) + as); return; }
-            var why = err2.killed ? 'no answer within ' + AA_RELAYS_MS / 1000 + ' s' : typeof err2.code === 'number' ? 'status ' + err2.code : err2.message.split('\n')[0];
+            var why = err2.killed ? 'no answer within ' + AA_RELAYS_MS / 1000 + ' s' : typeof err2.code === 'number' ? 'status ' + err2.code : err2.signal ? 'ended by ' + err2.signal : err2.message.split('\n')[0];
             cb(new Error(why + ': ' + said(out2) + as));
         });
     });

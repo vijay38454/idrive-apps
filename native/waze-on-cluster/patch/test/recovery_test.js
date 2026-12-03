@@ -2086,6 +2086,8 @@ test('freeInputRelays: woc-aa-relays as aapd.service\'s User= and Group=, bounde
     assert(r.err && /^no answer within 10 s: relay x: no reply \(as cia_13006:cia_13006\)$/.test(r.err.message), 'timed out: ' + (r.err && r.err.message));
     r = await free(SHOW, (cb) => { const e = new Error('Command failed'); e.code = 3; cb(e, 'relays: InputRelayManager fcae.0080 not available within 3000 ms\n', ''); });
     assert(r.err && /^status 3: relays: InputRelayManager fcae\.0080 not available/.test(r.err.message), 'failed: ' + (r.err && r.err.message));
+    r = await free(SHOW, (cb) => { const e = new Error('Command failed'); e.code = null; e.signal = 'SIGSEGV'; cb(e, 'relay bfc59d48-ef3d-4a2f-bb02-6c84fd2bca29: destroyed\n', ''); });
+    assert(r.err && /^ended by SIGSEGV: relay bfc59d48-[0-9a-f-]+: destroyed \(as cia_13006:cia_13006\)$/.test(r.err.message), 'a signal: ' + (r.err && r.err.message));
     r = await free(SHOW, (cb) => { throw new Error('spawn EPERM'); });
     assert(r.err && /spawn EPERM/.test(r.err.message), 'a spawn that throws: ' + (r.err && r.err.message));
 
