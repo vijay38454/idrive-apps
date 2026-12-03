@@ -186,6 +186,9 @@ function targets(o) {
              * restores the original at once, and every end of aapd is
              * followed by a start (AA_START_DELAYS_MS), a clean exit too. */
             crashThreshold: 1, startDelays: AA_START_DELAYS_MS, restartOnExit: true,
+            /* Its input relays at the HMI are freed before each start
+             * (freeInputRelays). */
+            inputRelays: true,
         },
     };
     t.carplay.other = t.aapd;
@@ -772,6 +775,60 @@ function startTarget(t, cb) {
     cp.execFile(SYSTEMCTL, ['start', t.unit], { timeout: 30000 }, function (err) { cb(err); });
 }
 
+/* aapd's input relays at the HMI (PATCH.md "Input after a restart"):
+ * woc-aa-relays destroys them, run as the service's User= and Group=, whose
+ * vsomeip security lets it call the HMI's InputRelayManager. */
+var AA_RELAYS = process.env.WOC_AA_RELAYS || path.join(__dirname, 'woc-aa-relays');
+var AA_RELAYS_MS = 10000;
+var PASSWD = process.env.WOC_PASSWD || '/etc/passwd';
+var GROUP = process.env.WOC_GROUP || '/etc/group';
+
+/* {user, group, uid, gid} of the User= and Group= in show (systemctl show
+ * -p User -p Group), by passwd and group (their files' text); Group= unset:
+ * the user's own group. {err} when one is unset or unknown. */
+function serviceIds(show, passwd, group) {
+    function prop(k) { var m = new RegExp('^' + k + '=(.*)$', 'm').exec(show); return m ? m[1].trim() : ''; }
+    function entry(text, name) {
+        var line = text.split('\n').filter(function (l) { return l.split(':')[0] === name; })[0];
+        return line ? line.split(':') : null;
+    }
+    var user = prop('User'), gname = prop('Group');
+    if (!user) return { err: 'no User=' };
+    var pw = entry(passwd, user);
+    if (!pw || !/^\d+$/.test(pw[2] || '') || !/^\d+$/.test(pw[3] || '')) return { err: 'no user ' + user };
+    var gid = parseInt(pw[3], 10);
+    if (gname) {
+        var gr = entry(group, gname);
+        if (!gr || !/^\d+$/.test(gr[2] || '')) return { err: 'no group ' + gname };
+        gid = parseInt(gr[2], 10);
+    }
+    return { user: user, group: gname || String(gid), uid: parseInt(pw[2], 10), gid: gid };
+}
+
+/* Frees t's input relays: cb(err, what woc-aa-relays said). deps (tests):
+ * exec (cp.execFile's form), systemctl, helper, passwd and group files. */
+function freeInputRelays(t, cb, deps) {
+    deps = deps || {};
+    var exec = deps.exec || cp.execFile, helper = deps.helper || AA_RELAYS;
+    function said(out) {
+        return String(out || '').split('\n').filter(function (l) { return /^relays?[ :]/.test(l); }).join('; ') || 'nothing';
+    }
+    function run(file, args, opts, fn) {
+        try { exec(file, args, opts, fn); } catch (e) { fn(e, '', ''); }
+    }
+    run(deps.systemctl || SYSTEMCTL, ['show', t.unit, '-p', 'User', '-p', 'Group'], { timeout: STEP_MS }, function (err, out) {
+        var id = serviceIds(String(out || ''), readText(deps.passwd || PASSWD), readText(deps.group || GROUP));
+        if (id.err) { cb(new Error(t.unit + ': ' + id.err + (err ? ' (' + err.message.split('\n')[0] + ')' : ''))); return; }
+        if (!exists(helper)) { cb(new Error(helper + ' is missing')); return; }
+        var as = ' (as ' + id.user + ':' + id.group + ')';
+        run(helper, [], { uid: id.uid, gid: id.gid, timeout: AA_RELAYS_MS, killSignal: 'SIGKILL' }, function (err2, out2) {
+            if (!err2) { cb(null, said(out2) + as); return; }
+            var why = err2.killed ? 'no answer within ' + AA_RELAYS_MS / 1000 + ' s' : typeof err2.code === 'number' ? 'status ' + err2.code : err2.message.split('\n')[0];
+            cb(new Error(why + ': ' + said(out2) + as));
+        });
+    });
+}
+
 /* ---- the counter ---- */
 
 function newArm(id, patch, inMem, at) {
@@ -842,6 +899,7 @@ function Recovery(opts) {
     this._probe = opts.probe || function (cb) { probeTarget(t, cb); };
     this._systemState = opts.systemState || realSystemState;
     this._start = opts.start || function (cb) { startTarget(t, cb); };
+    this._freeRelays = opts.freeRelays || function (cb) { freeInputRelays(t, cb); };
     this._alive = opts.alive || function (pid) { return exists(path.join(PROC, String(pid))); };
     this._recmgrLoaded = opts.recmgrLoaded || recmgr.recmgrLoadedOrSeen;
     this._lock = opts.lock || lock;
@@ -865,6 +923,7 @@ function Recovery(opts) {
     this._lookedAt = -Infinity; /* when the run was last looked at after its healthy minute (this._now) */
     this._trialRun = null;      /* the run a trial was settled for as the patch's */
     this._startAt = null;       /* when the scheduled start is due */
+    this._relaysFor = null;     /* the scheduled start the input relays were freed for */
     this._proveAt = -Infinity;  /* when a patch on trial is next recorded proven */
     /* This boot's ended run, crashes and starts, also kept here so a state
      * file that cannot be written neither repeats a crash nor lifts the start
@@ -1481,23 +1540,43 @@ Recovery.prototype._startDue = function (cb) {
         if (info.state === 'active' || info.state === 'activating') { self._startAt = null; done('start-skipped'); return; }
         self._systemState(function (sys) {
             if (sys === 'stopping') { self._startAt = null; done('start-skipped'); return; }
-            if (!self._lock.tryAcquire()) { done('watch'); return; }
-            var n = self._startsThisBoot() + 1;
-            self._starts = n;
-            var st = self._load();
-            st.starts = { boot: self.bootId, n: n };
-            self._save(st);
-            self._startAt = null;
-            self._log('starting ' + self.target.name + ' (start ' + n + (self.target.startDelays ? ' since its last healthy run' : ' this boot') + ')');
-            self._start(function (err) {
-                self._lock.release();
-                if (err) self._log('starting ' + self.target.name + ' failed: ' + err.message);
-                if (err && self.target.startDelays) self._scheduleStart();
-                self._downProbes = 0;
-                self._lastProbe = -Infinity;   /* probe the new run at the next tick */
-                done('started');
-            });
+            self._beforeStart(info, function () { self._startNow(done); });
         });
+    });
+};
+
+/* aapd (inputRelays): the HMI keeps the input relays of an aapd that
+ * ended, and refuses a new aapd's (PATCH.md "Input after a restart"), so
+ * they are freed first, once per scheduled start and only while no aapd
+ * runs (inactive or failed: its processes are gone). Whatever comes of it,
+ * the start goes ahead. */
+Recovery.prototype._beforeStart = function (info, cb) {
+    var self = this, t = this.target;
+    if (!t.inputRelays || (info.state !== 'inactive' && info.state !== 'failed') || this._relaysFor === this._startAt) { cb(); return; }
+    this._relaysFor = this._startAt;
+    this._freeRelays(function (err, said) {
+        self._log(t.name + '\'s input relays: ' + (err ? 'not freed: ' + err.message : said));
+        cb();
+    });
+};
+
+Recovery.prototype._startNow = function (done) {
+    var self = this;
+    if (!self._lock.tryAcquire()) { done('watch'); return; }
+    var n = self._startsThisBoot() + 1;
+    self._starts = n;
+    var st = self._load();
+    st.starts = { boot: self.bootId, n: n };
+    self._save(st);
+    self._startAt = null;
+    self._log('starting ' + self.target.name + ' (start ' + n + (self.target.startDelays ? ' since its last healthy run' : ' this boot') + ')');
+    self._start(function (err) {
+        self._lock.release();
+        if (err) self._log('starting ' + self.target.name + ' failed: ' + err.message);
+        if (err && self.target.startDelays) self._scheduleStart();
+        self._downProbes = 0;
+        self._lastProbe = -Infinity;   /* probe the new run at the next tick */
+        done('started');
     });
 };
 
@@ -1520,7 +1599,7 @@ Recovery.prototype.onShutdown = function (cb) {
 module.exports = {
     Recovery: Recovery, tally: tally, parseShow: parseShow, probeTargets: probeTargets, targets: targets, TARGETS: TARGETS, THRESHOLD: THRESHOLD, CRASH_THRESHOLD: CRASH_THRESHOLD,
     RESTORE_BOUND_MS: RESTORE_BOUND_MS, BOOT_BOUND_MS: BOOT_BOUND_MS, BOOT_EXIT_MS: BOOT_EXIT_MS, CLOCK_WAIT_MS: CLOCK_WAIT_MS, CLOCK_FLOOR_MS: CLOCK_FLOOR_MS,
-    restoreTarget: restoreTarget, repairModes: repairModes,
+    restoreTarget: restoreTarget, repairModes: repairModes, freeInputRelays: freeInputRelays, serviceIds: serviceIds, AA_RELAYS_MS: AA_RELAYS_MS,
     PROVE_RETRY_MS: PROVE_RETRY_MS,
     realSystemState: realSystemState, recmgrCrashKey: recmgrCrashKey, retryPlan: retryPlan, codingMoved: codingMoved, keepRestartRecords: keepRestartRecords, RECORD_MAX: RECORD_MAX, RECORD_BOOTS: RECORD_BOOTS,
 };

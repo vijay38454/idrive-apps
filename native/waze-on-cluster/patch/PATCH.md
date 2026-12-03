@@ -1629,6 +1629,40 @@ non-zero and the tool stays with its boot recovery and whitelists.
 it accepts a change (Zoom and the turn card included), so no second change
 and no head-unit restart starts meanwhile.
 
+### Input after a restart
+
+Touch and the iDrive controller reach aapd through the HMI's
+`de.bmw.infotainment.hmi.inputrelay.InputRelayManager:v1_1`
+(`InputRelayManagerInst1`, SOME/IP service 0xfcae, instance 0x0080).
+aapd asks it for two relays with fixed UUIDs, `createInputRelay`
+(method 0x0001): `bfc59d48-ef3d-4a2f-bb02-6c84fd2bca29` (touch and the
+controller) and `23c567a0-3d4d-4751-9823-2062a8f211db` (the steering
+wheel's push-to-talk). The HMI keeps a relay for as long as it runs and
+answers a second create of the same UUID with `ALREADY_EXISTS` (3).
+aapd 22.39.3 takes only `OK` (0), logs `Failed to create Input Relay(...)
+with error: 3` and never subscribes to input; it does not destroy its
+relays when it ends (a crash, SIGKILL or SIGTERM). So an aapd started
+again while the HMI runs has no touch or controller input.
+
+Before each start that follows an end of aapd (below, "Boot recovery"),
+and only while `aapd.service` is inactive or failed, the watcher runs
+`woc-aa-relays` (`src/aa_relays.cpp`) as the service's `User=` and
+`Group=` (`systemctl show`, resolved in `/etc/passwd` and `/etc/group`:
+`cia_13006`), whose vsomeip security policy allows requests to 0xfcae.
+It calls `destroyInputRelay` (method 0x0002) for both UUIDs through the
+unit's vsomeipd and `/etc/vsomeip`, as aapd does, and exits 0 when each
+answer is `OK` (destroyed) or `NOT_FOUND` (4, no relay); without the
+service within 3 s, a reply within 2 s or another answer it exits
+non-zero. The UUID goes as a CommonAPI string (a big-endian byte length
+counting the UTF-8 BOM and the NUL, the BOM, the UUID, a NUL); the answer
+is an `InputRelayError`, a big-endian UInt32. The watcher gives it 10 s,
+logs what it said (`aapd's input relays: ...`) and starts aapd whatever
+came of it, once per scheduled start. It links the unit's
+`libvsomeip3.so.3` through the stub of the shared renderer's
+`dcsm/abi/libvsomeip3.so.3.symbols` and its vsomeip 3.1.37.1 headers
+(`../cluster-render/dcsm/DCSM.md`, "Build and ABI"). `patchd`'s
+activation kill of aapd and the boot steps do not run it.
+
 ## Boot recovery
 
 The boot steps (`waze-on-cluster-boot.service`, `waze-on-cluster-aa-boot.service`)
@@ -1702,7 +1736,8 @@ and a failing patch is not tried again:
 - **aapd is started again after every end** the watcher sees where recmgr
   loaded its entry this boot (as for CarPlay, below): a crash, a SIGKILL
   `patchd` did not send, and a clean exit of a run that started
-  (`ExecMainStartTimestampMonotonic` above 0), 2 s, 5 s, 15 s and 30 s
+  (`ExecMainStartTimestampMonotonic` above 0), each start after freeing
+  its input relays at the HMI ("Input after a restart"), 2 s, 5 s, 15 s and 30 s
   after the first four ends in a row, then 60 s after each one, with no
   limit. A run active 60 s makes the next start 2 s again. A start that
   fails is tried again the same way.

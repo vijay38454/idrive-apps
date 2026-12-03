@@ -25,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const tmp = require('./tmp.js');
 const cp = require('child_process');
+const os = require('os');
 const crypto = require('crypto');
 
 /* The mount, /proc/mounts, /proc and the remount lock every restore in this
@@ -127,7 +128,7 @@ function makeWorld(opts) {
     clearInmem();
     const T = recovery.targets({ state: path.join(dir, 'var', 'boot-recovery.json'), sock: path.join(dir, 'shm', 'patch.sock'),
         carplay: CARPLAY, aapd: path.join(dir, 'aapd'), aapdConf: path.join(dir, 'aapd.conf'), sin: path.join(dir, 'sin') });
-    const w = { dir, T, system: 'running', recmgr: !!opts.recmgr, lockHeld: false, now: clock(opts.wallBase), events: [], logs: [], svc: {}, bin: {},
+    const w = { dir, T, system: 'running', recmgr: !!opts.recmgr, lockHeld: false, now: clock(opts.wallBase), events: [], logs: [], relays: [], svc: {}, bin: {},
         bootAt: undefined, crashKey: 0 };
     let nextPid = 100;
     ['carplay', 'aapd'].forEach((name) => {
@@ -194,6 +195,8 @@ function makeWorld(opts) {
         probe: (cb) => cb(Object.assign({}, w.svc[name])),
         systemState: (cb) => cb(w.system),
         start: (cb) => { w.svc[name].starts(); cb(null); },
+        /* aapd's input relays (w.relays: each call, with the starts before it) */
+        freeRelays: (cb) => { w.relays.push(name + ' after ' + starts(w, name) + ' starts'); cb(w.relaysErr || null, 'freed'); },
         alive: (pid) => w.svc[name].alive.has(pid),
         recmgrLoaded: () => w.recmgr,
         lock: { tryAcquire: () => !w.lockHeld, release: () => {} },
@@ -1949,6 +1952,164 @@ test('after patchd\'s activation kill, a crash of the run it started is a crash'
     w.svc.carplay.crashes();
     w.now.advance(5000);
     assert.strictEqual((await tick(watcher)).action, 'crash');
+});
+
+/* ---- aapd's input relays (PATCH.md "Input after a restart") ---- */
+
+/* aapd's end as systemd shows it: a SIGKILL patchd did not send, a crash,
+ * a clean exit of a run that started. */
+function aapdEnds(w, how) {
+    const s = w.svc.aapd;
+    if (how === 'crash') { s.crashes(); return; }
+    s.ends(how === 'kill' ? '2' : '1', how === 'kill' ? '9' : '0');
+    if (how === 'kill') Object.assign(s, { state: 'failed', result: 'signal' });
+    else s.started = true;
+}
+
+async function aapdUp(w) {
+    w.install('carplay', 'none');
+    w.install('aapd', 'none');
+    const { watchers } = await bootUp(w, 'A', ['carplay', 'aapd']);
+    return watchers;
+}
+
+test('aapd: its input relays are freed before the start after a SIGKILL, a crash or a clean exit', async () => {
+    for (const how of ['kill', 'crash', 'exit']) {
+        const w = makeWorld({ recmgr: true });
+        const aa = (await aapdUp(w)).aapd;
+        aapdEnds(w, how);
+        w.now.advance(5000);
+        assert.strictEqual((await tick(aa)).action, { kill: 'killed', crash: 'crash', exit: 'exited' }[how], how);
+        assert.deepStrictEqual(w.relays, [], how + ': nothing before the start is due');
+        w.now.advance(2000);
+        assert.strictEqual((await tick(aa)).action, 'started', how);
+        assert.deepStrictEqual(w.relays, ['aapd after 1 starts'], how + ': freed once, before the start');
+        assert.strictEqual(starts(w, 'aapd'), 2, how);
+        assert(w.logs.indexOf('aapd\'s input relays: freed') >= 0 &&
+            w.logs.indexOf('aapd\'s input relays: freed') < w.logs.findIndex((l) => /^starting aapd \(start/.test(l)), how + ': logged before the start: ' + w.logs.join(' | '));
+    }
+});
+
+test('aapd: when freeing its input relays fails, times out or the helper is missing, the start goes ahead and the outcome is logged', async () => {
+    for (const why of ['status 5: relay bfc59d48: refused', 'no answer within 10 s: nothing', '/x/woc-aa-relays is missing']) {
+        const w = makeWorld({ recmgr: true });
+        const aa = (await aapdUp(w)).aapd;
+        w.relaysErr = new Error(why);
+        aapdEnds(w, 'kill');
+        w.now.advance(5000);
+        await tick(aa);
+        w.now.advance(2000);
+        assert.strictEqual((await tick(aa)).action, 'started', why);
+        assert.strictEqual(starts(w, 'aapd'), 2, why);
+        assert(w.logs.indexOf('aapd\'s input relays: not freed: ' + why) >= 0, why + ': ' + w.logs.join(' | '));
+    }
+});
+
+test('aapd: its input relays are left alone while aapd runs, and freed once for a start that waits for patchd', async () => {
+    const w = makeWorld({ recmgr: true });
+    const aa = (await aapdUp(w)).aapd;
+    aapdEnds(w, 'kill');
+    w.now.advance(5000);
+    await tick(aa);
+    w.svc.aapd.starts();   /* by hand, before the start is due */
+    w.now.advance(2000);
+    assert.strictEqual((await tick(aa)).action, 'start-skipped');
+    assert.deepStrictEqual(w.relays, [], 'aapd active: not freed');
+
+    aapdEnds(w, 'kill');
+    w.now.advance(5000);
+    await tick(aa);
+    Object.assign(w.svc.aapd, { state: 'deactivating' });   /* its processes not gone yet */
+    w.now.advance(2000);
+    assert.strictEqual((await tick(aa)).action, 'started', 'deactivating: started as before');
+    assert.deepStrictEqual(w.relays, [], 'deactivating: not freed');
+
+    aapdEnds(w, 'kill');
+    w.svc.aapd.run = 'aapd-run-again';
+    w.now.advance(5000);
+    await tick(aa);
+    w.now.advance(60000);
+    w.lockHeld = true;
+    assert.strictEqual((await tick(aa)).action, 'watch', 'waits for patchd');
+    assert.strictEqual((await tick(aa)).action, 'watch', 'waits for patchd');
+    w.lockHeld = false;
+    assert.strictEqual((await tick(aa)).action, 'started');
+    assert.deepStrictEqual(w.relays, ['aapd after 3 starts'], 'freed once for that start');
+});
+
+test('carplay: no input relays are freed before its start', async () => {
+    const w = makeWorld({ recmgr: true });
+    w.install('carplay', 'original');
+    const { watcher } = await bootUp(w, 'A');
+    w.svc.carplay.crashes();
+    w.now.advance(5000);
+    await tick(watcher);
+    w.now.advance(5000);
+    assert.strictEqual((await tick(watcher)).action, 'started');
+    assert.deepStrictEqual(w.relays, []);
+});
+
+test('freeInputRelays: woc-aa-relays as aapd.service\'s User= and Group=, bounded; every failure an error', async () => {
+    const w = makeWorld();
+    const t = w.T.aapd, helper = path.join(w.dir, 'woc-aa-relays'), passwd = path.join(w.dir, 'passwd'), group = path.join(w.dir, 'group');
+    fs.writeFileSync(passwd, 'root:x:0:0:root:/root:/bin/sh\ncia_13006:x:13006:13006::/:/sbin/nologin\ncia_13005:x:13005:13005::/:/sbin/nologin\n');
+    fs.writeFileSync(group, 'root:x:0:\ncia_13006:x:13006:\ncia_projection:x:13007:cia_13005,cia_13006\n');
+    fs.writeFileSync(helper, '');
+    const OUT = 'relay bfc59d48-ef3d-4a2f-bb02-6c84fd2bca29: destroyed\n2026-12-03 21:07:16.589744 [info] vsomeip\nrelay 23c567a0-3d4d-4751-9823-2062a8f211db: none\n';
+    function free(show, helperEnd, extra) {
+        const calls = [];
+        return new Promise((resolve) => recovery.freeInputRelays(t, (err, said) => resolve({ err, said, calls }), Object.assign({
+            helper, passwd, group, systemctl: 'systemctl',
+            exec: (file, args, opts, cb) => {
+                calls.push({ file, args, opts });
+                if (file === 'systemctl') cb(null, show, '');
+                else helperEnd(cb);
+            },
+        }, extra || {})));
+    }
+    const SHOW = 'User=cia_13006\nGroup=cia_13006\n';
+
+    let r = await free(SHOW, (cb) => cb(null, OUT, ''));
+    assert.strictEqual(r.err, null);
+    assert.strictEqual(r.said, 'relay bfc59d48-ef3d-4a2f-bb02-6c84fd2bca29: destroyed; relay 23c567a0-3d4d-4751-9823-2062a8f211db: none (as cia_13006:cia_13006)');
+    assert.deepStrictEqual(r.calls[0].args, ['show', 'aapd.service', '-p', 'User', '-p', 'Group']);
+    assert.deepStrictEqual([r.calls[1].file, r.calls[1].args], [helper, []]);
+    assert.deepStrictEqual([r.calls[1].opts.uid, r.calls[1].opts.gid, r.calls[1].opts.timeout, r.calls[1].opts.killSignal],
+        [13006, 13006, recovery.AA_RELAYS_MS, 'SIGKILL'], 'aapd\'s uid and gid, bounded');
+
+    r = await free('User=cia_13006\nGroup=cia_projection\n', (cb) => cb(null, OUT, ''));
+    assert.deepStrictEqual([r.calls[1].opts.uid, r.calls[1].opts.gid], [13006, 13007], 'Group= names the gid');
+    r = await free('User=cia_13005\nGroup=\n', (cb) => cb(null, OUT, ''));
+    assert.deepStrictEqual([r.calls[1].opts.uid, r.calls[1].opts.gid], [13005, 13005], 'no Group=: the user\'s own group');
+
+    r = await free(SHOW, (cb) => { const e = new Error('Command failed'); e.killed = true; e.signal = 'SIGKILL'; cb(e, 'relay x: no reply\n', ''); });
+    assert(r.err && /^no answer within 10 s: relay x: no reply \(as cia_13006:cia_13006\)$/.test(r.err.message), 'timed out: ' + (r.err && r.err.message));
+    r = await free(SHOW, (cb) => { const e = new Error('Command failed'); e.code = 3; cb(e, 'relays: InputRelayManager fcae.0080 not available within 3000 ms\n', ''); });
+    assert(r.err && /^status 3: relays: InputRelayManager fcae\.0080 not available/.test(r.err.message), 'failed: ' + (r.err && r.err.message));
+    r = await free(SHOW, (cb) => { throw new Error('spawn EPERM'); });
+    assert(r.err && /spawn EPERM/.test(r.err.message), 'a spawn that throws: ' + (r.err && r.err.message));
+
+    for (const [show, want] of [['User=\nGroup=\n', /no User=/], ['User=nobody9\n', /no user nobody9/], ['User=cia_13006\nGroup=nogroup9\n', /no group nogroup9/], ['', /no User=/]]) {
+        r = await free(show, () => assert.fail('the helper runs'));
+        assert(r.err && want.test(r.err.message) && r.calls.length === 1, JSON.stringify(show) + ': ' + (r.err && r.err.message));
+    }
+    r = await free(SHOW, () => assert.fail('the helper runs'), { helper: path.join(w.dir, 'missing') });
+    assert(r.err && /missing is missing$/.test(r.err.message) && r.calls.length === 1, 'missing: ' + (r.err && r.err.message));
+
+    /* Spawned for real, as this test's own uid and gid. */
+    const me = os.userInfo();
+    fs.writeFileSync(passwd, me.username + ':x:' + me.uid + ':' + me.gid + '::/:/bin/sh\n');
+    fs.writeFileSync(helper, '#!/bin/sh\necho "relay a: destroyed"\necho noise\necho "relay as $(id -u):$(id -g)"\n');
+    const sc = path.join(w.dir, 'show-user');
+    fs.writeFileSync(sc, '#!/bin/sh\necho "User=' + me.username + '"\n');
+    fs.chmodSync(helper, 0o755);
+    fs.chmodSync(sc, 0o755);
+    r = await new Promise((resolve) => recovery.freeInputRelays(t, (err, said) => resolve({ err, said }), { helper, passwd, group, systemctl: sc }));
+    assert.strictEqual(r.err, null, r.err && r.err.message);
+    assert.strictEqual(r.said, 'relay a: destroyed; relay as ' + me.uid + ':' + me.gid + ' (as ' + me.username + ':' + me.gid + ')');
+    fs.writeFileSync(helper, '#!/bin/sh\necho "relay a: refused"\nexit 5\n');
+    r = await new Promise((resolve) => recovery.freeInputRelays(t, (err, said) => resolve({ err, said }), { helper, passwd, group, systemctl: sc }));
+    assert(r.err && r.err.message === 'status 5: relay a: refused (as ' + me.username + ':' + me.gid + ')', r.err && r.err.message);
 });
 
 test('a SIGKILL that was not patchd\'s: no crash, started again where recmgr loaded the entry', async () => {
