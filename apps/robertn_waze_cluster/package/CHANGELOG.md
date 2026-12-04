@@ -16,6 +16,8 @@ CarPlay: Apple's turn card sits at the top of the cluster map instead of
 over its middle. A car patched before shows `Update needed`; pressing
 CarPlay's Patch button moves the card up after the head-unit restart.
 Requires the next waze-on-cluster.
+Starts sooner and uses less memory once the Store's deploy tool builds it with a fast start: half the code to load, and its first steps run side by side.
+
 ## 0.6.20
 
 The app opens faster and uses less background CPU and memory by preparing the Logs QR code only when Logs is opened and backing off driver-profile checks when no user is signed in.
