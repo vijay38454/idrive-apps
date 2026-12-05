@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Boot recovery's watcher and the journal keeper, which run all the time, are native (Rust): each needs a few MB of memory where it needed about 50, less CPU, and keeps the same files. So are the boot checks that run before CarPlay and Android Auto start, which take milliseconds instead of starting Node.
+
 Experimental, off by default: two-finger touch in CarPlay (pinch and
 rotate in CarPlay maps) on CarPlay 22.28.3, with `multitouch = 1` in
 features.conf, read at each CarPlay start. It is MareXcodemaster's
@@ -18,8 +20,6 @@ Android Auto started again after a crash keeps touch and iDrive controller input
 ## 0.14.27
 
 A patch stays on through normal drives and the Store's restarts: a start in which CarPlay or Android Auto ran its patch healthy for a minute counts as a good start, with or without a shutdown record and whatever the head unit's clock read, unless a crash restarted the head unit, and a restart the Store asks for never counts. Boot recovery turns a patch off after five failed starts (three for a patch not yet proven on the car), and at CarPlay's second crash it sees in one start (the first for a patch not yet proven). Restart loops are caught: crashes, restart records, and starts that reset before the patch ran a healthy minute.
-
-## 0.14.26
 
 The cluster map comes back by itself, after a blink of about half a
 second, when the phone changes its video stream (for example as a route
