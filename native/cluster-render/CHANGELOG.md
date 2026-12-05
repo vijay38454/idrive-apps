@@ -3,6 +3,20 @@
 ## Unreleased
 
 The turn-card holds stay held while the cluster drops our map for ~2 s just after our own republish (3 s at most), so BMW's turn card no longer blinks in at start-up.
+When the cluster keeps failing to load the map or HUD (as after the cluster restarts with the head unit), the renderer offers the picture again and reconnects to the cluster, instead of asking again forever with nothing on screen.
+
+## 0.8.24
+
+The remembered upload ceiling is kept per head-unit software version only.
+
+On head-unit software without vsomeip 3 (2019 software), the service stays idle and answers every app with Not supported, instead of failing at each start.
+
+## 0.8.23
+
+On iDrive 7, the HUD map steps aside for all of BMW's HUD pop-ups, not only its lists: calls, apps' pop-ups such as Traffic Camera Information, and the xOffroad and M Drift widgets stay on the HUD while they show, and the map comes back 1.5 s after they go. Keep HUD map over BMW's pop-ups keeps the map shown over them, and on the standard HUD `hud_yield_slots = 0x322` in the local conf gives way to the lists alone.
+
+## 0.8.22
+
 On iDrive 7, the map on the cluster steps aside while the cluster shows BMW's assisted driving view (cruise control, Driving Assistant), as BMW's own map does, and comes back 1.5 s after the view goes. `map_yield_slots =` (empty) in the local conf keeps the map shown under the view.
 
 ## 0.8.21
