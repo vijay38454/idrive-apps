@@ -43,6 +43,10 @@ public:
     std::map<uint64_t, uint32_t> klass_of; /* content -> its content class in the rows (0 if not given) */
 
     bool available() const override { return up; }
+    /* Like the KOMBI's (Dcsm2Port): the first request after the display
+     * service comes back waits for a slot table (the boot hold). */
+    bool has_table = false;
+    bool slot_table() const override { return has_table; }
     void request(const TargetSpec &t) override
     {
         requests++;

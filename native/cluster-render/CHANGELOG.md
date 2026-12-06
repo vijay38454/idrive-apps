@@ -3,6 +3,11 @@
 ## Unreleased
 
 The turn-card holds stay held while the cluster drops our map for ~2 s just after our own republish (3 s at most), so BMW's turn card no longer blinks in at start-up.
+On iDrive 7, the instrument cluster gets new app shaders in bursts of up to 16 and the rest a few at a time, so a theme with many shaders, or the cluster coming back after a restart, no longer stalls it into another restart; an app with up to 16 shaders of its own shows at once.
+On iDrive 7, an app whose layers keep making the cluster and the HUD restart is kept off them until the next ignition cycle, and the other apps keep drawing; it gets a `quarantine` event with the reason.
+
+## 0.8.25
+
 When the cluster keeps failing to load the map or HUD (as after the cluster restarts with the head unit), the renderer offers the picture again and reconnects to the cluster, instead of asking again forever with nothing on screen.
 
 ## 0.8.24
