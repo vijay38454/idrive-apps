@@ -4,6 +4,8 @@
 
 The turn-card holds stay held while the cluster drops our map for ~2 s just after our own republish (3 s at most), so BMW's turn card no longer blinks in at start-up.
 
+On iDrive 7, the cluster map no longer stays black after a head-unit restart: when BMW's navigation map fails to load into the map area, which makes the cluster hide that area, the map is mapped again and shows.
+
 When BMW's own navigation wakes while our map is shown (the first Apple or
 Google route change after a head-unit start: its navigation joins our
 RAMSES client), our map is published again once it is quiet, 4 s after the
