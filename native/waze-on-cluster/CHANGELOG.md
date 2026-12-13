@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+CarPlay and Android Auto maps skip extra picture conversions above 30 fps
+by default and ask the renderer to reduce map traffic on the cluster link.
+
 The shutdown checks for CarPlay and Android Auto run together and wait up to a second for service status. A slow check leaves the other service’s recovery record intact.
 
 The log file on the head unit's flash takes at most 512 bytes a second (64 KB in reserve), so no run of repeated lines can wear it; the journal still gets every line.

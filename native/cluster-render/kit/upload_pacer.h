@@ -134,6 +134,8 @@ public:
     /* The bytes that may go now, as of the last ready(); negative: the
      * debt still to repay. Unlimited: INT64_MAX. */
     int64_t allowance() const { return rate() == 0 ? INT64_MAX : allowance_; }
+    /* A share pacer (share_of). */
+    bool share() const { return source_ != nullptr; }
     /* Milliseconds from now_ms until ready() can return true; 0: ready now. */
     int64_t wait_ms(int64_t now_ms) const
     {

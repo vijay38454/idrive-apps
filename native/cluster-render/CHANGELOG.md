@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Maps on cluster can send just the changed parts of a moving map, share
+repeated colours and details within a frame, and restore the sharp picture
+in stages when bandwidth is tight.
+
 The renderer reports an invalid upload cap, floor or step at startup so a
 typo cannot silently disable the upload limit. An explicit cap of 0 still
 means no limit.
