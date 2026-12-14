@@ -110,6 +110,11 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
     sc.fps = (int)cfg.num("fps");
     sc.fade_ms = (int)cfg.num("fade_ms");
     sc.instancing = instancing == 1;
+    if (!wake_republish_setting(cfg, &sc.wake_republish, err))
+        return false;
+    cld::log('I', "wake_republish = %d: %s", sc.wake_republish ? 1 : 0,
+             sc.wake_republish ? "our map is published again when BMW's navigation wakes behind it"
+                               : "no republish when BMW's navigation wakes behind our map");
     sc.socket_path = cfg.str("socket_path");
     sc.socket_mode = (unsigned)std::strtoul(cfg.str("socket_mode").c_str(), nullptr, 8);
     sc.socket_group = cfg.str("socket_group");

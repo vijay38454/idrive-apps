@@ -18,6 +18,7 @@ Service::Service(Gpu *gpu, Port *port, const ServiceConfig &cfg) : cfg_(cfg), sl
 {
     for (const TargetSpec &t : cfg_.targets)
         slots_.add(t);
+    slots_.set_wake_republish(cfg.wake_republish);
     CeilingSettings cs = cfg_.ceiling;
     cs.max_kb = cfg_.budget.max_bps / 1024;
     cs.floor_kb = cfg_.budget.floor_bps / 1024;

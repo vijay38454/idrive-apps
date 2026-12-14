@@ -5728,6 +5728,23 @@ static void wake_republish()
            publishes() == 0 && logged_has("no republish (BMW's navigation woke") &&
                r.state(0) != TargetState::Shown);
     }
+    /* main16: wake_republish = 0 (set_wake_republish): the same 18:36 burst
+     * republishes nothing; set back to 1, it republishes once again. */
+    for (bool on : {false, true}) {
+        Rig r;
+        r.m.set_wake_republish(on);
+        shown(r);
+        logged_has("");
+        burst(r);
+        r.run(6000);
+        if (on)
+            ok("wake: wake_republish = 1: the burst republishes the map once",
+               publishes() == 1 && logged_has("BMW's navigation woke"));
+        else
+            ok("wake: wake_republish = 0: the burst republishes nothing, no wake line, the map still shown",
+               publishes() == 0 && !logged_has("BMW's navigation woke") &&
+                   r.state(0) == TargetState::Shown);
+    }
 }
 
 /* main15: the car's 2 Dec 44.0-46.17 s boot. Our wake republish; the KOMBI

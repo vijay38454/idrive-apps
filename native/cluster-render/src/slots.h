@@ -664,6 +664,9 @@ public:
      * newParticipantHasConnected); a renderer that ever subscribed to one
      * of our scenes (the KOMBI reconnecting) is not one. */
     void on_participant(const std::string &guid, int64_t now_ms);
+    /* Off: on_participant opens no wake burst, so no wake republish (the
+     * setting wake_republish). On until set. */
+    void set_wake_republish(bool on) { wake_republish_ = on; }
 
     void tick(int64_t now_ms);
 
@@ -1038,6 +1041,7 @@ private:
     std::map<uint64_t, int64_t> disabled_;
     /* Contents not ours whose fetch failed: when (Hidden slot). */
     std::map<uint64_t, int64_t> failed_fetch_;
+    bool wake_republish_ = true;   /* set_wake_republish */
     uint64_t slots_seq_ = 0;   /* table reports so far */
     int64_t available_since_ms_ = -1;
     /* The boot hold lasts: no table report since the display service came

@@ -6,6 +6,8 @@ The turn-card holds stay held while the cluster drops our map for ~2 s just afte
 
 On iDrive 7, the cluster map no longer stays black after a head-unit restart: when BMW's navigation map fails to load into the map area, which makes the cluster hide that area, the map is mapped again and shows.
 
+Test copy 0.8.20-main16: our republish when BMW's navigation wakes behind the map is a setting, `wake_republish` (0 or 1), shipped `0` (off), so the map coming back above handles the black map alone. `wake_republish = 1` in the local settings and a restart of cluster-render turn it back on. The start logs which way it is set; any other value stops the service with the setting named.
+
 When BMW's own navigation wakes while our map is shown (the first Apple or
 Google route change after a head-unit start: its navigation joins our
 RAMSES client), our map is published again once it is quiet, 4 s after the

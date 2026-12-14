@@ -267,6 +267,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("upload_step_kb_per_s", "500");
     cfg->define("upload_burst_ms", "250");
     cfg->define("slow_flush_ms", "150");
+    cfg->define("wake_republish", "0");
     cfg->define("status_path", "/run/cluster-render/status.txt");
     cfg->define("log_file", "/var/opt/cluster-render/log/cluster-render.log");
     cfg->define("log_file_kb", "512");
@@ -433,6 +434,17 @@ bool read_preview(const std::string &path, std::vector<char> *png, std::string *
     if (!why->empty())
         png->clear();
     return why->empty();
+}
+
+bool wake_republish_setting(const cld::Config &cfg, bool *on, std::string *err)
+{
+    const std::string v = cfg.str("wake_republish");
+    if (v != "0" && v != "1") {
+        *err = "wake_republish must be 0 or 1, not \"" + v + "\"";
+        return false;
+    }
+    *on = v == "1";
+    return true;
 }
 
 }  // namespace crs

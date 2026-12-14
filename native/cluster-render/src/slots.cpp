@@ -750,8 +750,8 @@ bool SlotManager::wakeable(int i) const
 
 void SlotManager::on_participant(const std::string &guid, int64_t now_ms)
 {
-    if (renderers_.count(guid))
-        return;   /* a renderer of ours reconnecting: the existing paths */
+    if (!wake_republish_ || renderers_.count(guid))
+        return;   /* off (wake_republish = 0), or a renderer of ours reconnecting: the existing paths */
     for (size_t i = 0; i < specs_.size(); i++)
         wake_event((int)i, "RAMSES participant " + guid + " connected", now_ms);
 }

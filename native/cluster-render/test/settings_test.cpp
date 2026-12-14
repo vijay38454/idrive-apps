@@ -137,6 +137,32 @@ static void upload_floor()
        c.num("upload_floor_kb_per_s") == 5500 && c.num("upload_kb_per_s") == 5500);
 }
 
+/* main16: our wake republish off as shipped; 0 and 1 taken, any other
+ * value refused naming the setting. */
+static void wake_republish()
+{
+    std::string err;
+    bool on = true;
+    {
+        cld::Config c;
+        define_keys(&c);
+        ok("wake_republish: the shipped cluster-render.conf sets 0, off",
+           c.load("cluster-render.conf", &err) && c.str("wake_republish") == "0" &&
+               wake_republish_setting(c, &on, &err) && !on);
+    }
+    cld::Config c = base();
+    ok("wake_republish: 0 by default, off", wake_republish_setting(c, &on, &err) && !on);
+    ok("wake_republish = 1: on", c.set_pair("wake_republish = 1", &err) && wake_republish_setting(c, &on, &err) && on);
+    ok("wake_republish = 0: off", c.set_pair("wake_republish = 0", &err) && wake_republish_setting(c, &on, &err) && !on);
+    for (const char *bad : {"yes", "2", "", "01", "-1"}) {
+        err.clear();
+        on = true;
+        const bool refused = c.set_pair(std::string("wake_republish = ") + bad, &err) &&
+                             !wake_republish_setting(c, &on, &err) && starts(err, "wake_republish must be 0 or 1");
+        ok((std::string("wake_republish = \"") + bad + "\": refused, the setting named").c_str(), refused);
+    }
+}
+
 int main()
 {
     char tmpl[] = "/tmp/settings_test.XXXXXX";
@@ -355,6 +381,7 @@ int main()
                                      c.values() == before);
     }
     upload_floor();
+    wake_republish();
 
     const int removed = std::system(("rm -rf " + dir).c_str());
     (void)removed;
