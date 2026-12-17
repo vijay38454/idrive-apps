@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Test copy 0.8.20-main17: the changes from here to the line of 0.8.20-main16.
+An app is not kept off the cluster because the renderer put the map back by itself.
+
 The log records, second by second, how the connection to the cluster keeps up
 with the map's upload and how fast the cluster answers.
 
@@ -19,25 +22,9 @@ The turn-card holds stay held while the cluster drops our map for ~2 s just afte
 On iDrive 7, the instrument cluster gets new app shaders in bursts of up to 16 and the rest a few at a time, so a theme with many shaders, or the cluster coming back after a restart, no longer stalls it into another restart; an app with up to 16 shaders of its own shows at once.
 On iDrive 7, an app whose layers keep making the cluster and the HUD restart is kept off them until the next ignition cycle, and the other apps keep drawing; it gets a `quarantine` event with the reason.
 
-## 0.8.25
-
 When the cluster keeps failing to load the map or HUD (as after the cluster restarts with the head unit), the renderer offers the picture again and reconnects to the cluster, instead of asking again forever with nothing on screen.
 
-## 0.8.24
-
-The remembered upload ceiling is kept per head-unit software version only.
-
-On head-unit software without vsomeip 3 (2019 software), the service stays idle and answers every app with Not supported, instead of failing at each start.
-
-## 0.8.23
-
-On iDrive 7, the HUD map steps aside for all of BMW's HUD pop-ups, not only its lists: calls, apps' pop-ups such as Traffic Camera Information, and the xOffroad and M Drift widgets stay on the HUD while they show, and the map comes back 1.5 s after they go. Keep HUD map over BMW's pop-ups keeps the map shown over them, and on the standard HUD `hud_yield_slots = 0x322` in the local conf gives way to the lists alone.
-
-## 0.8.22
-
 On iDrive 7, the map on the cluster steps aside while the cluster shows BMW's assisted driving view (cruise control, Driving Assistant), as BMW's own map does, and comes back 1.5 s after the view goes. `map_yield_slots =` (empty) in the local conf keeps the map shown under the view.
-
-## 0.8.21
 
 On iDrive 7, the cluster map no longer stays black after a head-unit restart: when BMW's navigation map fails to load into the map area, which makes the cluster hide that area, the map is mapped again and shows.
 
