@@ -60,7 +60,9 @@
  * heavy layer comes after its turn's cap, ahead of waze; waze with only a
  * hidden layer beside the heavy app; a suspend between the mapping and
  * the loss, and one ending a quarantine; a drop
- * long after the last mapping leaving every app connected (loss_guard).
+ * long after the last mapping leaving every app connected; the renderer's
+ * own put-back of the map, after a hidden slot or stalled fetches, no
+ * suspect of the loss after it (loss_guard).
  * Shader pacing: a burst of new shaders at once, then one every
  * shader_pace_ms, again after the display service came back, an app with a
  * burst's worth as without pacing, a burst counting once across targets
@@ -896,6 +898,66 @@ static void loss_guard_hidden_waze()
     ok("  its layer shown then: the map shown", r.svc->slots().status(0).state == TargetState::Shown);
 }
 
+/* The map put back by the renderer itself, waze having sent nothing new
+ * for longer than the window: shown again after the KOMBI hid its slot, or
+ * shown by the retry after stalled fetches. A loss just after is no strike
+ * against waze; one just after the display's own comeback is. */
+static void loss_guard_own_put_back(bool retries)
+{
+    const std::string name = retries ? "own put-back, retries after stalled fetches: " : "own put-back, hidden slot: ";
+    const uint64_t kHmiMap = 0x01000300;
+    Rig r;
+    cr::Client w("waze", r.path);
+    r.clients = {&w};
+    r.pump(50);
+    SlotManager &m = r.svc->slots();
+    const TargetSpec spec = r.sc.targets[0];
+    auto lose = [&r] {
+        r.port.watchdog();
+        r.port.set_up(false);
+        r.pump(9000, 50);
+        r.port.set_up(true);
+    };
+    int refused = 0;
+    if (retries)
+        r.port.grant_ms = 600000;   /* the KOMBI fetches nothing yet */
+    effect_on(w, "map", 1);
+    for (int i = 0; i < 240; i++) {   /* 12 s: the mapping and waze's layer are past the window */
+        r.pump(50);
+        if (retries && m.status(0).state == TargetState::Acquiring) {
+            r.port.pending.clear();
+            m.on_refused(spec.scene_id, Refusal::FetchFailed, "E_FETCH_STATUS_FAILED", r.now);
+            refused++;
+        }
+    }
+    if (retries) {
+        r.port.grant_ms = 50;
+        for (int i = 0; i < 1200 && m.status(0).state != TargetState::Shown; i++)
+            r.pump(50);
+    } else {
+        r.port.stock_map(spec.slot, kHmiMap);
+        m.on_other_fetch_failed(kHmiMap, r.now);
+        r.pump(1000, 50);
+        m.on_other_unmapped(kHmiMap, r.now);   /* its slot table comes after */
+        r.port.stock_unmap(spec.slot, kHmiMap);
+        r.pump(3000, 50);
+    }
+    ok((name + "the map shown again by it (" + std::to_string(refused) + " refused, " + std::to_string(r.port.remaps) +
+        " mapped again)")
+           .c_str(),
+       m.status(0).state == TargetState::Shown && (retries ? refused >= 5 : r.port.remaps == 1));
+    r.pump(500, 50);
+    lose();
+    ok((name + "a loss just after it: no strike against waze").c_str(),
+       !has(r.svc->server().status_text(r.now), "loss guard: waze"));
+    for (int i = 0; i < 200 && m.status(0).state != TargetState::Shown; i++)
+        r.pump(50);
+    r.pump(1000, 50);
+    lose();
+    ok((name + "a loss just after the mapping at the display's comeback: a strike").c_str(),
+       has(r.svc->server().status_text(r.now), "loss guard: waze: 1 strike of 2"));
+}
+
 /* Three apps: theme (first), late (its heavy layer 35 s after each connect,
  * past its turn's 30 s cap) and waze, theme and waze drawing from 30 s:
  * late's layer comes during waze's turn, and waze is never struck. */
@@ -1325,6 +1387,8 @@ static void loss_guard()
     loss_guard_late_content();
     loss_guard_late_app();
     loss_guard_hidden_waze();
+    loss_guard_own_put_back(false);
+    loss_guard_own_put_back(true);
     loss_guard_sleep();
 
     {

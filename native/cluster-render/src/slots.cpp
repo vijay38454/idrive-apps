@@ -269,6 +269,7 @@ bool SlotManager::yields(int i, int64_t now_ms)
 void SlotManager::want(int i, bool wanted, bool contend, bool guide_hold, bool yield, bool preload)
 {
     t_[i].wanted = wanted && !t_[i].refused;
+    t_[i].put_back = t_[i].put_back && (wanted || preload);
     t_[i].contend = t_[i].wanted && contend;
     t_[i].guide_hold = guide_hold;
     t_[i].yield = yield;
@@ -935,6 +936,8 @@ void SlotManager::acquire(int i, int64_t now_ms)
     t.remapped = false;
     t.incident_asked = true;
     t.last_request_ms = t.mapped_ms = now_ms;
+    if (!t.put_back)
+        t.new_mapping_ms = now_ms;
     t.mapped_seq = ++mapped_seq_;
     t.first_show = true;
     t.lock_seen = locked(i);
@@ -969,6 +972,8 @@ void SlotManager::load(int i, int64_t now_ms)
     t.load_done = t.unmapping = false;
     t.still_mapped_ms = -1;
     t.last_request_ms = t.watch_ms = t.load_ms = now_ms;
+    if (!t.put_back)
+        t.new_mapping_ms = now_ms;
     t.unmapped_ms = -1;
     port_->load(spec);
     set(i, TargetState::Loading, Holder::None, "", now_ms);
@@ -999,7 +1004,7 @@ void SlotManager::reshow(int i, uint64_t other, int64_t now_ms)
              spec.name.c_str(), (unsigned long long)other, (unsigned long long)spec.slot,
              (unsigned long long)spec.scene_id, rows_text(spec.slot).c_str());
     to_loaded(i, now_ms);
-    t.reshow = true;
+    t.reshow = t.put_back = true;
 }
 
 void SlotManager::to_loaded(int i, int64_t now_ms)
@@ -1154,6 +1159,8 @@ void SlotManager::remap(int i, int64_t now_ms)
     t.remap = t.remapped = t.incident_asked = true;
     t.lock_takeover = spec.take_over_stock && !loaded;
     t.last_request_ms = t.mapped_ms = now_ms;
+    if (!t.put_back)
+        t.new_mapping_ms = now_ms;
     t.mapped_seq = ++mapped_seq_;
     t.first_show = true;
     t.lock_seen = false;
@@ -1237,7 +1244,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
     gone_logged_ = false;
     /* The display is gone, and with it every mapping: nothing to release. */
     for (size_t i = 0; i < t_.size(); i++) {
-        t_[i].requested = false;
+        t_[i].requested = t_[i].put_back = false;
         t_[i].no_fetch = 0;
         t_[i].kept = t_[i].remap = t_[i].lock_takeover = t_[i].lock_hold = false;
         t_[i].loaded = t_[i].from_load = t_[i].load_done = t_[i].unmapping = t_[i].reshow = false;
@@ -1276,7 +1283,10 @@ void SlotManager::on_shown(uint64_t scene_id, int64_t now_ms)
         t.first_show = false;
         t.mapped_ms = now_ms;
         t.mapped_seq = ++mapped_seq_;
+        if (!t.put_back)
+            t.new_mapping_ms = now_ms;
     }
+    t.put_back = false;
     t.removed_ms = -1;
     t.no_fetch = t.stuck = 0;
     verify(i, now_ms);
@@ -1292,6 +1302,7 @@ void SlotManager::on_fetched(uint64_t scene_id, int64_t now_ms)
     if (!t.loaded || t.status.state != TargetState::Loading)
         return;
     t.load_done = true;
+    t.put_back = false;
     log_info("target %s: loaded: scene 0x%llx fetched %lld ms after the fetch, not mapped", specs_[i].name.c_str(),
              (unsigned long long)scene_id, (long long)(now_ms - t.last_request_ms));
     charge_resend(i, now_ms);
@@ -2354,6 +2365,7 @@ void SlotManager::stalled_fetch(int i, const std::string &what, int64_t now_ms)
     Target &t = t_[i];
     const TargetSpec &spec = specs_[i];
     t.no_fetch++;
+    t.put_back = true;
     /* A load nothing wants never reconnects: the framework serves the
      * shown targets too. */
     if (t.wanted)

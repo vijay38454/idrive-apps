@@ -426,7 +426,9 @@ app off the display so the loop ends, while the other apps keep drawing:
   (a visible layer or a scene) was mapped (or fetched for a preload), or it
   made a layer, asset, canvas or scene on a target asked for, or sent a
   layer's first content. Every target is mapped again when the display
-  service comes back, so a loop always has suspects.
+  service comes back, so a loop always has suspects. A target the renderer
+  puts back itself, with nothing new from an app (after a hidden map area,
+  or asked for again after stalled fetches), is no event.
 - **Strikes.** The display service back within `loss_guard_ignition_ms` (2
   min) is a strike against a lone suspect. With two or more suspects no one
   is struck.

@@ -699,7 +699,8 @@ void Server::on_display(bool up, int64_t now_ms)
          * canvas or scene made, or a layer's first content, on a target
          * asked for (so it reached the display), or the mapping, since the
          * display service last came back, of a target it draws on (a
-         * visible layer or a scene there). */
+         * visible layer or a scene there); our own put-back of a target
+         * is none of its events (SlotManager::new_mapping_ms). */
         const int64_t window = guard_.config().window_ms;
         std::map<std::string, LossGuard::Suspect> by_app;
         for (const Client &c : clients_) {
@@ -718,7 +719,7 @@ void Server::on_display(bool up, int64_t now_ms)
                 }
             }
             for (int t : targets_drawn(c)) {
-                const int64_t m = slots_->mapping_ms(t);
+                const int64_t m = slots_->new_mapping_ms(t);
                 const int64_t after = now_ms - m;
                 if (m >= back_ms_ && m > woke_ms_ && after >= 0 && after <= window &&
                     (s.after_ms < 0 || after < s.after_ms)) {

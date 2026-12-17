@@ -705,6 +705,10 @@ public:
      * first showing after that, as on_availability logs it) or fetch of its
      * scene for a preload; kNoMapping: none. */
     int64_t mapping_ms(int target) const { return std::max(t_[target].mapped_ms, t_[target].load_ms); }
+    /* The last of those that was not our own put-back of what the display
+     * had been asked for already (Target::put_back): the loss guard's
+     * evidence. */
+    int64_t new_mapping_ms(int target) const { return t_[target].new_mapping_ms; }
     /* The display service came back less than kSettleMs ago, or the boot
      * hold waits for the stock HMI's content (as of the last tick()): no
      * target is asked for. */
@@ -802,6 +806,11 @@ private:
          * the last request, or logged already. */
         int64_t mapped_ms = kNoMapping;
         int64_t load_ms = kNoMapping;   /* the last load() */
+        int64_t new_mapping_ms = kNoMapping;   /* new_mapping_ms() */
+        /* Asked for again by us, nothing new from an app: after a reshow()
+         * or a stalled fetch, until it is shown or fetched, no longer
+         * wanted, or the display service goes away. */
+        bool put_back = false;
         uint64_t mapped_seq = 0;     /* its order among all targets' mapping events */
         bool first_show = false;     /* requested and not shown since: its showing is a mapping event */
         bool scene = false;          /* published */
