@@ -73,9 +73,9 @@ CPP_TESTS = $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/h
 		$(BUILD)/host/map_rect_test $(BUILD)/host/guide_setting_test $(BUILD)/host/decoder_test \
 		$(BUILD)/host/map_state_test $(BUILD)/host/opt_in_test $(BUILD)/host/atlas_scale_test $(BUILD)/host/sps_info_test \
 		$(BUILD)/host/picture_pace_test $(BUILD)/host/aa_relays_test
-# The control socket (accept4) and the producer (pipe2) are Linux's: built and run on Linux only
-# (make test-x86).
-LINUX_TESTS = $(if $(filter Linux,$(shell uname -s)),$(BUILD)/host/refused_test $(BUILD)/host/video_producer_test)
+# The control socket (accept4) and the producer (pipe2) are Linux's, conf_load_test links as GNU ld
+# does: built and run on Linux only (make test-x86).
+LINUX_TESTS = $(if $(filter Linux,$(shell uname -s)),$(BUILD)/host/refused_test $(BUILD)/host/video_producer_test $(BUILD)/host/conf_load_test)
 CPP_TESTS += $(LINUX_TESTS)
 
 all: test
@@ -141,7 +141,7 @@ run-%: $(BUILD)/host/%_test
 	$(BUILD)/host/$*_test
 
 run-linux: $(LINUX_TESTS)
-	$(if $(LINUX_TESTS),$(foreach t,$(LINUX_TESTS),$(t) &&) true,@echo 'refused_test, video_producer_test: Linux only (make test-x86)')
+	$(if $(LINUX_TESTS),$(foreach t,$(LINUX_TESTS),$(t) &&) true,@echo 'refused_test, video_producer_test, conf_load_test: Linux only (make test-x86)')
 
 run-kit:
 	$(MAKE) -C $(CR) test-kit BUILD=$(abspath $(BUILD))/kit
@@ -279,6 +279,13 @@ $(BUILD)/host/map_state_test: test/map_state_test.cpp src/map_state.cpp src/map_
 $(BUILD)/host/opt_in_test: test/opt_in_test.cpp src/opt_in.cpp src/opt_in.h $(CR)/src/config.cpp $(CR)/src/log.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -Isrc -I$(CR)/src -o $@ test/opt_in_test.cpp src/opt_in.cpp $(CR)/src/config.cpp $(CR)/src/log.cpp -lpthread
+
+# main.cpp's own define_keys(); the rest of it, which nothing here calls, is
+# left out by the linker with all it would need.
+$(BUILD)/host/conf_load_test: test/conf_load_test.cpp src/main.cpp $(wildcard src/*.h) $(CR)/src/config.cpp $(CR)/src/log.cpp waze-on-cluster.conf
+	mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -Isrc -I$(CR)/src -I$(CR)/include -I$(KIT) -ffunction-sections -fdata-sections -Dmain=woc_main -c -o $@.main.o src/main.cpp
+	$(CXX) $(CXXFLAGS) -I$(CR)/src -Wl,--gc-sections -o $@ test/conf_load_test.cpp $@.main.o $(CR)/src/config.cpp $(CR)/src/log.cpp -lpthread
 
 # ---- target binary (in Docker) --------------------------------------------
 target: daemons-target
