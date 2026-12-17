@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+While BMW's navigation guides a route of its own, the cluster and HUD maps
+are hidden and the status says **Hidden while BMW navigation guides**; they
+come back once the route ends. Needs the waze-on-cluster released with it.
+
 CarPlay: a car patched with another start page, the arrival-time bar, an
 older physical size or the old frame rate shows `Update needed`; one press
 of CarPlay's Patch button writes today's setup. A car set by hand to
