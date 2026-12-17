@@ -30,7 +30,12 @@ reports in the harness on every sequence in it.
 `harness.c` runs the built bytes (x86-64, the bytes that ship) on recorded
 touch sequences: a tap and a drag, a plain pinch with both ups, the car's
 sequence where the display drops a lifted finger without its up, a finger
-renumbered by the display, and an empty event.
+renumbered by the display, and an empty event. Three more are events the car
+recorded where the display left the last lift out and the next touch (gesture
+2) came while its slot was still held: the held finger must go up where it
+was, in a report of its own, before the new one is down where it lands. The
+same for one of two fingers; and a finger held still, which sends no events,
+must stay one touch when it moves again (gesture 0).
 
     build/multitouch/harness build/multitouch/payload.bin <mt_report> <mt_metrics> check
 
@@ -62,5 +67,6 @@ renumbered by the display, and an empty event.
     SOFTWARE.
 
 The build script, the Dockerfile, `update.js`, `harness.c` and the change to
-`mt_report` that lets go of a finger the display dropped are also MIT,
+`mt_report` that lets go of a finger the display dropped or that a new touch
+replaces are also MIT,
 Copyright (c) 2026 the idrive-apps contributors.

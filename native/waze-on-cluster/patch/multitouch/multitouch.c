@@ -73,6 +73,25 @@ void mt_report(void *sink,const struct Event *event) {
  }
  if(count>mt_metrics.max_input_contacts)mt_metrics.max_input_contacts=(u32)count;
  u16 ox=*(u16 *)((u8 *)sink+0x40),oy=*(u16 *)((u8 *)sink+0x42);
+ /* Gesture 2 is a new touch. The display often leaves out the last lift, so
+  * its slot may still be held: a held finger that the event lists as new, or
+  * leaves out beside a new one, was lifted. It is let go first, in a report
+  * of its own where it was, so the new touch starts where it lands. */
+ int fresh=0;
+ for(usize n=0;n<count;n++)if(event->begin[n].gesture==2)fresh=1;
+ if(fresh){
+  int lifted=0;
+  for(unsigned i=0;i<2;i++){
+   if(!slots[i].valid)continue;
+   int stays=0;
+   for(usize n=0;n<count;n++)if(event->begin[n].id==slots[i].id&&event->begin[n].gesture!=2)stays=1;
+   if(!stays){slots[i].active=0;lifted=1;}
+  }
+  if(lifted){
+   u8 up[13];make_report(up);emit(sink,up);
+   for(unsigned i=0;i<2;i++)if(!slots[i].active)slots[i].valid=0;
+  }
+ }
  int released=0;
  if(!count){for(unsigned i=0;i<2;i++)if(slots[i].valid){slots[i].active=0;released=1;}}
  /* The BMW display drops a lifted finger from its list without its up, and

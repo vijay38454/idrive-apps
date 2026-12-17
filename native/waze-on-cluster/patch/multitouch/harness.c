@@ -15,7 +15,7 @@
 
 struct Contact { unsigned char id, pad; unsigned short x, y, pressure; unsigned gesture; };
 struct Event { unsigned time, pad; const struct Contact *begin, *end, *capacity; unsigned source; };
-enum { DOWN = 0, UP = 1 };   /* the display's gesture: 0 a finger on the glass, 1 its up */
+enum { DOWN = 0, UP = 1, NEW = 2 };   /* the display's gesture: 0 a finger on the glass, 1 its up, 2 a new touch */
 
 static unsigned char *image, *payload;
 static size_t length;
@@ -77,6 +77,18 @@ static int touch(int r, int t) { return reports[r][6 * t + 1]; }
 static int rx(int r, int t) { return reports[r][6 * t + 2] | reports[r][6 * t + 3] << 8; }
 static int ry(int r, int t) { return reports[r][6 * t + 4] | reports[r][6 * t + 5] << 8; }
 static int is(int r, int t, int down, int x, int y) { return r >= 0 && r < nreports && touch(r, t) == down && rx(r, t) == x && ry(r, t) == y; }
+/* the farthest a finger goes, in x or y, between two reports that both have it down */
+static int jump(void)
+{
+    int most = 0;
+    for (int r = 1; r < nreports; r++) for (int t = 0; t < 2; t++) {
+        if (!touch(r - 1, t) || !touch(r, t)) continue;
+        int dx = abs(rx(r, t) - rx(r - 1, t)), dy = abs(ry(r, t) - ry(r - 1, t));
+        if (dx > most) most = dx;
+        if (dy > most) most = dy;
+    }
+    return most;
+}
 
 int main(int argc, char **argv)
 {
@@ -160,6 +172,53 @@ int main(int argc, char **argv)
     EV({ 1, 800, 300, DOWN }, { 2, 1000, 400, DOWN }); EMPTY();
     dump("empty");
     CHECK(is(1, 0, 0, 800, 300) && is(1, 1, 0, 1000, 400) && active() == 0, "an empty event: both up where they were");
+
+    /* (e) the last lift left out, then a new touch (gesture 2) while the slot is still held: the display's events as
+     * recorded on the car on 17 December, each from the last event before the silence. */
+    /* 88.97 s: finger 1 lifts, finger 2's lift is left out; 3.2 s later a new touch comes under id 1, then a second */
+    load();
+    EV({ 1, 181, 103, DOWN }, { 2, 1111, 606, DOWN }); EV({ 1, 181, 103, UP }, { 2, 1111, 607, DOWN });
+    EV({ 1, 272, 184, NEW }); EV({ 1, 273, 185, DOWN }, { 2, 1112, 523, NEW }); EV({ 1, 273, 186, DOWN }, { 2, 1110, 523, DOWN });
+    dump("new touch, another finger held");
+    CHECK(nreports == 6 && is(2, 0, 0, 181, 103) && is(2, 1, 0, 1111, 607), "the held finger is let go first, where it was");
+    CHECK(is(3, 0, 1, 272, 184) && !touch(3, 1) && is(4, 0, 1, 273, 185) && is(4, 1, 1, 1112, 523) && is(5, 0, 1, 273, 186)
+          && is(5, 1, 1, 1110, 523) && jump() <= 2 && active() == 2, "each new touch starts where it lands (a jump of %d)", jump());
+    /* 109.70 s: both lifts left out; 1.9 s later both fingers are new in one event */
+    load();
+    EV({ 1, 586, 380, DOWN }, { 2, 772, 531, DOWN }); EV({ 1, 236, 248, NEW }, { 2, 1207, 504, NEW });
+    EV({ 1, 237, 248, DOWN }, { 2, 1202, 505, DOWN }); EV({ 1, 238, 249, DOWN }, { 2, 1198, 506, DOWN });
+    dump("two new touches, both fingers held");
+    CHECK(nreports == 5 && is(1, 0, 0, 586, 380) && is(1, 1, 0, 772, 531), "both fingers are let go in one report, where they were");
+    CHECK(is(2, 0, 1, 236, 248) && is(2, 1, 1, 1207, 504) && is(4, 0, 1, 238, 249) && is(4, 1, 1, 1198, 506) && jump() <= 5
+          && active() == 2, "then both are down where they land (a jump of %d)", jump());
+    /* 114.11 s: both lifts left out; 8.4 s later one new touch comes under id 1, then a second */
+    load();
+    EV({ 1, 616, 305, DOWN }, { 2, 905, 494, DOWN }); EV({ 1, 853, 502, NEW }); EV({ 1, 854, 503, DOWN });
+    EV({ 1, 857, 506, DOWN }, { 2, 535, 457, NEW }); EV({ 1, 862, 510, DOWN }, { 2, 539, 459, DOWN });
+    dump("one new touch, both fingers held");
+    CHECK(nreports == 6 && is(1, 0, 0, 616, 305) && is(1, 1, 0, 905, 494), "both fingers are let go in one report, where they were");
+    CHECK(is(2, 0, 1, 853, 502) && !touch(2, 1) && is(3, 0, 1, 854, 503) && !touch(3, 1) && is(4, 0, 1, 857, 506)
+          && is(4, 1, 1, 535, 457) && is(5, 1, 1, 539, 459) && jump() <= 5 && active() == 2,
+          "each new touch starts where it lands (a jump of %d)", jump());
+
+    /* one of two fingers lifts and lands again, its lift left out, while the other stays down */
+    load();
+    EV({ 1, 400, 300, NEW }, { 2, 900, 400, NEW }); EV({ 1, 402, 301, DOWN }, { 2, 600, 200, NEW });
+    dump("one of two lands again");
+    CHECK(nreports == 3 && is(1, 0, 1, 400, 300) && is(1, 1, 0, 900, 400) && is(2, 0, 1, 402, 301) && is(2, 1, 1, 600, 200)
+          && active() == 2, "only the new one is let go first; the other stays down");
+
+    /* (f) fingers held still send no events; moving again (gesture 0) they are the same touch, however long the silence */
+    load();
+    EV({ 1, 500, 300, NEW }); EV({ 1, 520, 310, DOWN }); /* held still */ EV({ 1, 530, 316, DOWN }); EV({ 1, 530, 316, UP });
+    dump("held still");
+    CHECK(nreports == 4 && is(0, 0, 1, 500, 300) && is(1, 0, 1, 520, 310) && is(2, 0, 1, 530, 316) && is(3, 0, 0, 530, 316)
+          && active() == 0, "one finger held still, then moved: one touch, no lift between");
+    load();
+    EV({ 1, 500, 300, NEW }, { 2, 800, 400, NEW }); /* held still */ EV({ 1, 510, 305, DOWN }, { 2, 790, 395, DOWN });
+    dump("two held still");
+    CHECK(nreports == 2 && is(1, 0, 1, 510, 305) && is(1, 1, 1, 790, 395) && active() == 2,
+          "two fingers held still, then moved: the same two touches, no lift between");
 
     if (check) printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;

@@ -35,6 +35,10 @@ source in the repository (`patch/multitouch/`, `make test-multitouch`).
 Android Auto started again after a crash keeps touch and iDrive controller input.
 
 A patch stays on through normal drives and the Store's restarts: a start in which CarPlay or Android Auto ran its patch healthy for a minute counts as a good start, with or without a shutdown record and whatever the head unit's clock read, unless a crash restarted the head unit, and a restart the Store asks for never counts. Boot recovery turns a patch off after five failed starts (three for a patch not yet proven on the car), and at CarPlay's second crash it sees in one start (the first for a patch not yet proven). Restart loops are caught: crashes, restart records, and starts that reset before the patch ran a healthy minute.
+sent where the finger was last down. When the screen leaves the last lift
+out, the next touch starts where the finger lands, instead of dragging the
+map there from where the earlier finger was. The payload is now built from
+its source in the repository (`patch/multitouch/`, `make test-multitouch`).
 
 The cluster map comes back by itself, after a blink of about half a
 second, when the phone changes its video stream (for example as a route
