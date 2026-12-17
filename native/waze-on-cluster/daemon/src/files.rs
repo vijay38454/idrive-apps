@@ -610,12 +610,16 @@ struct Edit {
     patched: Vec<u8>,
 }
 
+/// parsePlan's edits (inmem.js). An option's lines (PATCH.md "Multitouch"):
+/// applied by the library only while its switch is on, so its edits count in
+/// the end but are not among the edits a run holds.
 fn plan_edits(text: &str) -> Option<Vec<Edit>> {
     let mut lines: Vec<&str> = text.split('\n').collect();
     if lines.pop() != Some("") || lines.first() != Some(&"wocplan 1") {
         return None;
     }
     let (mut ended, mut id, mut edits) = (false, false, Vec::new());
+    let (mut option, mut option_map, mut option_edits): (Option<&str>, bool, usize) = (None, false, 0);
     for l in &lines[1..] {
         let f: Vec<&str> = l.split(' ').collect();
         if ended {
@@ -625,8 +629,11 @@ fn plan_edits(text: &str) -> Option<Vec<Edit>> {
             ("build-id", 2) => id = !f[1].is_empty(),
             ("edit", 5) => edits.push(Edit { va: parse_hex(f[2]), stock: from_hex(f[3]), patched: from_hex(f[4]) }),
             ("redirect", 3) if f[1].starts_with('/') && f[2].starts_with('/') => {}
+            ("option", 3) if option.is_none() && f[2].starts_with('/') => option = Some(f[1]),
+            ("option-map", 5) if option == Some(f[1]) && !option_map => option_map = true,
+            ("option-edit", 6) if option == Some(f[1]) => option_edits += 1,
             ("end", 2) => {
-                if js_number_of(f[1]) != edits.len() as f64 {
+                if js_number_of(f[1]) != (edits.len() + option_edits) as f64 {
                     return None;
                 }
                 ended = true;
@@ -709,5 +716,16 @@ mod tests {
         for pid in [0, -1, -(1 << 40), i32::MAX as i64 + 1, 1 << 32, (1 << 32) + std::process::id() as i64, 1 << 40, i64::MAX, i64::MIN] {
             assert!(!process_exists(pid), "{}", pid);
         }
+    }
+    #[test]
+    fn plan_edits_reads_an_options_lines_as_inmem_js_does() {
+        let plan = |tail: &str| plan_edits(&format!("wocplan 1\nbuild-id 00112233\nedit variant 10 0011 2233\n{}", tail)).map(|e| e.len());
+        let option = "option multitouch /f.conf\noption-map multitouch mt-payload 6cf000 00\noption-edit multitouch a 20 00 11\noption-edit multitouch b 30 00 11\n";
+        assert_eq!(plan("end 1\n"), Some(1));
+        assert_eq!(plan(&format!("{}end 3\n", option)), Some(1), "counted in the end, not among the edits");
+        assert_eq!(plan(&format!("{}end 1\n", option)), None);
+        assert_eq!(plan(&format!("{}{}end 5\n", option, option)), None, "one option");
+        assert_eq!(plan("option-edit multitouch a 20 00 11\nend 2\n"), None, "no option before it");
+        assert_eq!(plan("option multitouch /f.conf\noption-edit other a 20 00 11\nend 2\n"), None, "another option's edit");
     }
 }

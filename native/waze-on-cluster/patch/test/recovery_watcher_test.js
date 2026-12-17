@@ -37,6 +37,12 @@ const BOOT = 'boot-1';
 /* carplay's patch in memory: a plan of one edit at 0x10, and where the
  * service's process maps carplay */
 const PLAN = 'wocplan 1\nbuild-id 00112233\nedit variant 10 0011 2233\nend 1\n';
+/* The same patch as the plan of the build the two-finger option is made for
+ * carries it: multitouch.js's payload and edits, which the end counts and a
+ * run's memory holds only while the switch is on. */
+const MT = require('../multitouch.js');
+const MT_PLAN = PLAN.replace('end 1\n', ['option ' + MT.KEY + ' /var/opt/waze-on-cluster/features.conf', 'option-map ' + MT.KEY + ' mt-payload ' + MT.VADDR.toString(16) + ' ' + MT.PAYLOAD.toString('hex')]
+    .concat(MT.EDITS.map((e) => ['option-edit', MT.KEY, e.name, e.va.toString(16), e.stock, e.patched].join(' ')), 'end ' + (1 + MT.EDITS.length)).join('\n') + '\n');
 const BASE = 0x400000;
 
 function synthetic(seed) {
@@ -72,7 +78,8 @@ exit 0
 
 /* One head unit for implementation impl. opts: aapd (the unit has it),
  * recmgr (recmgr loaded both entries this boot; default true), sameLog
- * (false: the logs may differ), healthy (the healthy minute in ms, for the
+ * (false: the logs may differ), plan (carplay's, PLAN
+ * unless given), healthy (the healthy minute in ms, for the
  * cases that wait for it; else 60 s, past every case's crash however
  * loaded the machine is). */
 function world(impl, opts) {
@@ -150,12 +157,12 @@ function world(impl, opts) {
     /* carplay's patch in memory as patchd leaves it, and this boot armed
      * with it as the boot step leaves it (fields: proven, trial). */
     w.inmem = (fields, fails) => {
-        const st = fs.statSync(w.carplay), planSha = sha(Buffer.from(PLAN));
-        fs.writeFileSync(p('var', 'inmem-carplay.plan'), PLAN);
+        const plan = opts.plan || PLAN, st = fs.statSync(w.carplay), planSha = sha(Buffer.from(plan));
+        fs.writeFileSync(p('var', 'inmem-carplay.plan'), plan);
         fs.writeFileSync(p('var', 'inmem-carplay.json'), JSON.stringify(Object.assign({ v: 1, enabled: true, target: w.carplay, ino: st.ino, size: st.size,
             mtime: st.mtime.getTime(), sha256: sha(w.bin.carplay.original), build: '00112233', planSha256: planSha, edits: ['variant'], args: ['--panel', 'high'],
             inputs: [], copies: {}, future: { kept: [1, 'two'] } }, fields, { at: '2026-01-01T00:00:00.000Z' })) + '\n');
-        fs.writeFileSync(p('run', 'carplay.plan'), PLAN);
+        fs.writeFileSync(p('run', 'carplay.plan'), plan);
         fs.writeFileSync(p('run', 'carplay.env'), `LD_PRELOAD=${p('libwocpatch.so')}\nWOC_PATCH_PLAN=${p('run', 'carplay.plan')}\nWOC_PATCH_RESULT=${p('run', 'carplay.result')}\n` +
             `WOC_PATCH_ID=${sha(Buffer.from(planSha))}\n`);
         w.armState('carplay', fields.proven && !fields.trial ? 'proven' : 'unproven', true, fails);
@@ -272,6 +279,16 @@ test('a healthy run of a patch on trial confirms the start and records the patch
     assert(st.arm.ran === true && st.arm.confirmed === true && st.fails === 0, JSON.stringify(st));
     assert(w.armed(), 'still armed');
 }, { healthy: 400 });
+
+test('a plan with the two-finger option\'s lines: a healthy run confirms the start and records the patch proven', async (w) => {
+    w.inmem({ proven: false, trial: true });
+    w.runs('carplay', 'run-1', 4001);
+    w.start();
+    await until(() => { const s = w.state('carplay'), r = w.record(); return s && s.arm && s.arm.confirmed && r && r.proven === true; }, 10000, 'proven');
+    await sleep(300);
+    assert.deepStrictEqual(await w.stop(), { code: 0, signal: null });
+    assert(w.state('carplay').arm.ran === true && w.state('carplay').fails === 0 && w.armed(), JSON.stringify(w.state('carplay')));
+}, { healthy: 400, plan: MT_PLAN });
 
 test('a crash of a patch not proven where recmgr loaded carplay: turned off at once, carplay started again', async (w) => {
     w.inmem({ proven: false, trial: false });
