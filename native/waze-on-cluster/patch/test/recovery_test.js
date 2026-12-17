@@ -2396,7 +2396,7 @@ function runMark(show, opts) {
     fs.writeFileSync(path.join(dir, 'stat'), 'cpu 1 2 3\nbtime ' + Math.floor(Date.now() / 1000 - parseFloat(opts.uptime || '125.50')) + '\n');
     const sc = path.join(dir, 'systemctl');
     const hang = 'trap "" TERM\nexec sleep 30\n';
-    const slow = opts.hang ? 'if [ "$2" = "' + opts.hang + '" ]; then\n' + hang + 'fi\n' : '';
+    const slow = opts.hang ? 'if [ "$2" = "' + opts.hang + '" ]; then\n' + hang + 'fi\n' : opts.slow ? opts.slow + '\n' : '';
     fs.writeFileSync(sc, '#!/bin/sh\n' + slow + (show === null ? 'exit 1\n' : show === 'hang' ? hang : 'printf "%s\\n" "' + show.join('" "') + '"\n'), { mode: 0o755 });
     const state = path.join(dir, 'state');
     if (!opts.noDir) fs.mkdirSync(state);
@@ -2410,7 +2410,8 @@ function runMark(show, opts) {
     });
     const t0 = process.hrtime();
     const r = cp.spawnSync('sh', [MARK_SH], { env: Object.assign({}, process.env, { WOC_STATE_DIR: state, WOC_BOOT_ID: path.join(dir, 'boot_id'), WOC_RUN_DIR: dir,
-        WOC_SYSTEMCTL: sc, WOC_MARK_WAIT: '', WOC_SIN_DIR: sin, WOC_UPTIME: path.join(dir, 'uptime'), WOC_PROC_STAT: path.join(dir, 'stat') }), stdio: 'ignore' });
+        WOC_SYSTEMCTL: sc, WOC_MARK_WAIT: '', WOC_SIN_DIR: sin, WOC_UPTIME: path.join(dir, 'uptime'), WOC_PROC_STAT: path.join(dir, 'stat') },
+        opts.path ? { PATH: opts.path + ':' + process.env.PATH } : {}), stdio: 'ignore' });
     const read = (f) => { try { return fs.readFileSync(path.join(state, f), 'utf8'); } catch (e) { return null; } };
     if (opts.ms) {
         const elapsed = process.hrtime(t0);
@@ -2431,9 +2432,21 @@ test('shutdown_mark.sh records running, failed or stopped, and nothing it cannot
     assert.deepStrictEqual(runMark(up, { noDir: true }), { status: 0, mark: null, aa: null });
     const ms = {};
     assert.deepStrictEqual(runMark('hang', { ms }), { status: 0, mark: null, aa: null });
-    assert(ms.v < 950, 'both hung queries share one half-second wait: ' + ms.v);
+    assert(ms.v < 1900, 'both hung queries share one wait of a second: ' + ms.v);
     assert.deepStrictEqual(runMark(up, { hang: 'carplay.service' }), { status: 0, mark: null, aa: 'boot-X running up 125\n' });
     assert.deepStrictEqual(runMark(up, { hang: 'aapd.service' }), { status: 0, mark: 'boot-X running up 125\n', aa: null });
+});
+
+test('shutdown_mark.sh waits for a slow systemctl where sleep takes whole seconds only', () => {
+    const up = ['ActiveState=active', 'Result=success'];
+    const real = cp.execFileSync('sh', ['-c', 'command -v sleep'], { encoding: 'utf8' }).trim();
+    const bin = fs.mkdtempSync(path.join(ROOT, 'sleep-'));
+    fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\ncase "$1" in *[!0-9]*) echo "sleep: invalid number" >&2; exit 1 ;; esac\nexec ' + real + ' "$1"\n', { mode: 0o755 });
+    const both = { status: 0, mark: 'boot-X running up 125\n', aa: 'boot-X running up 125\n' };
+    assert.deepStrictEqual(runMark(up, { slow: real + ' 0.3', path: bin }), both, 'an answer after 0.3 s is recorded');
+    const ms = {};
+    assert.deepStrictEqual(runMark('hang', { ms, path: bin }), { status: 0, mark: null, aa: null });
+    assert(ms.v >= 900 && ms.v < 1900, 'and a hung one is given its second: ' + ms.v);
 });
 
 test('shutdown_mark.sh adds crash for a restart recmgr or crashhandler asked for this boot, not for an older record', () => {

@@ -23,7 +23,8 @@
 DIR=${WOC_STATE_DIR:-/var/opt/waze-on-cluster}
 BOOT_ID=${WOC_BOOT_ID:-/proc/sys/kernel/random/boot_id}
 SYSTEMCTL=${WOC_SYSTEMCTL:-systemctl}
-WAIT=${WOC_MARK_WAIT:-0.5}
+# whole seconds: a sleep that refuses a fraction would end the wait at once
+WAIT=${WOC_MARK_WAIT:-1}
 SIN=${WOC_SIN_DIR:-/var/opt/public/sin}
 UPTIME=${WOC_UPTIME:-/proc/uptime}
 PROC_STAT=${WOC_PROC_STAT:-/proc/stat}
