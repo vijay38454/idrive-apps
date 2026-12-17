@@ -57,7 +57,7 @@ VERSION := $(shell sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' component.json)
 # The capture, decode and map feed (own files), the kit's atlas, packing and
 # geometry, and the shared renderer's client.
 WOC_SRC = src/main.cpp src/refused.cpp src/video_producer.cpp src/freeze_watch.cpp src/alt_screen.cpp src/map_feed.cpp src/map_feeds.cpp src/atlas_scale.cpp src/control.cpp src/h264_source.cpp \
-          src/guide_setting.cpp src/map_state.cpp src/opt_in.cpp \
+          src/guide_setting.cpp src/map_state.cpp src/opt_in.cpp src/bmw_route_link.cpp \
           src/udp_source.cpp src/avb_source.cpp src/framing_probe.cpp src/rtp_h264.cpp src/sps_info.cpp \
           src/decoder_msdk.cpp src/nal_reader.cpp src/stream_health.cpp $(KIT)/map_geometry.cpp $(KIT)/yuv_atlas.cpp \
           $(KIT)/block_pack.cpp
@@ -72,10 +72,10 @@ CPP_TESTS = $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/h
 		$(BUILD)/host/stream_health_test $(BUILD)/host/source_crop_test \
 		$(BUILD)/host/map_rect_test $(BUILD)/host/guide_setting_test $(BUILD)/host/decoder_test \
 		$(BUILD)/host/map_state_test $(BUILD)/host/opt_in_test $(BUILD)/host/atlas_scale_test $(BUILD)/host/sps_info_test \
-		$(BUILD)/host/picture_pace_test $(BUILD)/host/aa_relays_test
-# The control socket (accept4) and the producer (pipe2) are Linux's, conf_load_test links as GNU ld
+		$(BUILD)/host/picture_pace_test $(BUILD)/host/aa_relays_test $(BUILD)/host/bmw_route_test
+# The control socket (accept4), the producer and the BMW route's link (pipe2) are Linux's, conf_load_test links as GNU ld
 # does: built and run on Linux only (make test-x86).
-LINUX_TESTS = $(if $(filter Linux,$(shell uname -s)),$(BUILD)/host/refused_test $(BUILD)/host/video_producer_test $(BUILD)/host/conf_load_test)
+LINUX_TESTS = $(if $(filter Linux,$(shell uname -s)),$(BUILD)/host/refused_test $(BUILD)/host/video_producer_test $(BUILD)/host/conf_load_test $(BUILD)/host/bmw_route_link_test)
 CPP_TESTS += $(LINUX_TESTS)
 
 all: test
@@ -141,7 +141,7 @@ run-%: $(BUILD)/host/%_test
 	$(BUILD)/host/$*_test
 
 run-linux: $(LINUX_TESTS)
-	$(if $(LINUX_TESTS),$(foreach t,$(LINUX_TESTS),$(t) &&) true,@echo 'refused_test, video_producer_test, conf_load_test: Linux only (make test-x86)')
+	$(if $(LINUX_TESTS),$(foreach t,$(LINUX_TESTS),$(t) &&) true,@echo 'refused_test, video_producer_test, conf_load_test, bmw_route_link_test: Linux only (make test-x86)')
 
 run-kit:
 	$(MAKE) -C $(CR) test-kit BUILD=$(abspath $(BUILD))/kit
@@ -280,6 +280,19 @@ $(BUILD)/host/opt_in_test: test/opt_in_test.cpp src/opt_in.cpp src/opt_in.h $(CR
 	mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -Isrc -I$(CR)/src -o $@ test/opt_in_test.cpp src/opt_in.cpp $(CR)/src/config.cpp $(CR)/src/log.cpp -lpthread
 
+$(BUILD)/host/bmw_route_test: test/bmw_route_test.cpp src/bmw_route.h
+	mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/bmw_route_test.cpp
+
+# The BMW route's link against a stand-in libvsomeip3 (test/fake_vsomeip.cpp)
+# beside it, which it loads as it does the unit's.
+VSOMEIP_INC = -isystem $(CR)/dcsm/third_party/vsomeip/interface
+$(BUILD)/host/bmw_route_link_test: test/bmw_route_link_test.cpp test/fake_vsomeip.cpp src/bmw_route_link.cpp src/bmw_route_link.h src/bmw_route.h \
+		$(CR)/src/log.cpp
+	mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(VSOMEIP_INC) -fPIC -shared -o $@.fake.so test/fake_vsomeip.cpp
+	$(CXX) $(CXXFLAGS) -Isrc -I$(CR)/src $(VSOMEIP_INC) -o $@ test/bmw_route_link_test.cpp src/bmw_route_link.cpp $(CR)/src/log.cpp -ldl -lpthread
+
 # main.cpp's own define_keys(); the rest of it, which nothing here calls, is
 # left out by the linker with all it would need.
 $(BUILD)/host/conf_load_test: test/conf_load_test.cpp src/main.cpp $(wildcard src/*.h) $(CR)/src/config.cpp $(CR)/src/log.cpp waze-on-cluster.conf
@@ -369,7 +382,7 @@ STUBS = $(T)/stub/libmfxhw64.so $(T)/stub/libva.so.1 $(T)/stub/libva-drm.so.1 \
         $(T)/stub/libias-media_transport-avb_ufipc_bridge.so.1
 
 # Each source compiles once, in parallel, with its header dependencies.
-WOC_FLAGS = $(filter-out -g -O2,$(CXXFLAGS)) -g0 -O3 -msse4.2 -mpopcnt -mtune=intel -fvisibility=hidden -ffunction-sections -fdata-sections -flto $(CPPFLAGS) -pthread
+WOC_FLAGS = $(filter-out -g -O2,$(CXXFLAGS)) -g0 -O3 -msse4.2 -mpopcnt -mtune=intel -fvisibility=hidden -ffunction-sections -fdata-sections -flto $(CPPFLAGS) $(VSOMEIP_INC) -pthread
 WOC_LINK  = -Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2 -Wl,--gc-sections -Wl,--as-needed
 
 $(T)/obj/src/main.o $(T)/obj/src/refused.o: $(T)/obj/%.o: %.cpp component.json
@@ -386,10 +399,13 @@ $(T)/obj/%.o: %.cpp
 
 -include $(wildcard $(T)/obj/*/*.d $(T)/obj/cr/*/*.d)
 
+# vsomeip is loaded at run time (src/bmw_route_link.h): the binary links no
+# libvsomeip3, so it starts on head-unit software without it.
 $(T)/waze-on-cluster: $(call objs,$(SRC),$(T)/obj) $(STUBS)
-	g++ $(WOC_FLAGS) $(WOC_LINK) -o $@ $^
+	g++ $(WOC_FLAGS) $(WOC_LINK) -o $@ $^ -ldl
 	strip $@
 	$(PYTHON) $(CR)/dcsm/tools/abi.py check $@ $(CR)/dcsm/abi/libvsomeip3.so.3.symbols   # loader, glibc/libstdc++ limits
+	@! readelf -dW $@ | grep -i 'NEEDED.*vsomeip' || { echo "FAIL  $@ needs libvsomeip3: it would not start without it" >&2; exit 1; }
 	$(PYTHON) tools/woc_abi.py check-imports $@ --prefix MFX va ias_ -- \
 		abi/libmfx.symbols abi/libva.symbols abi/libva-drm.symbols abi/libias_avb.symbols
 

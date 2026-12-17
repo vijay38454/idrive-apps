@@ -27,6 +27,7 @@ int main()
         std::printf("     %s\n", err.c_str());
     ok("map_updates on, always_packed on, at most 30 pictures a second as shipped",
        c.str("map_updates") == "1" && c.str("always_packed") == "1" && c.str("picture_fps") == "30");
+    ok("bmw_route_yield on as shipped", c.str("bmw_route_yield") == "1");
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;
 }

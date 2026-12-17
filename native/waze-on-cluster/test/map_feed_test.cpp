@@ -55,7 +55,9 @@
  * - Off (neither), from the cluster alone and from both: the map's and the
  *   HUD's slots and the turn box's hold released, the stock map and box
  *   shown again, nothing asked of the renderer while off; the cluster, or
- *   both, again: the next frame shown, the hold back;
+ *   both, again: the next frame shown, the hold back; the same while BMW's
+ *   own route guides, the settings kept, with the targets as shipped BMW's
+ *   default cluster (bmw_route_default);
  * - hosted by another app's scene (hosting): the map in its scene at the
  *   host's rect with the host's part of the picture, its own slot released;
  *   hidden by the host, no layer and nothing sent; shown again; the host
@@ -446,6 +448,125 @@ static void show_off()
     pump(2000, &f3);
     ok("Off then both: both back with the next frame", map_up() && status_of(0x323, kHud) == 1 && shown("map", f3) &&
                                                          feeds.status("decode").hud_state == "showing");
+
+    /* BMW's own route: both off as with Off, the settings kept; after, both back */
+    feeds.set_bmw_route(true);
+    pump(5000, &f1);
+    st = feeds.status("decode");
+    ok("BMW's route: no feed or layer, the slots and the hold released, the stock map and box back, the settings kept",
+       !feeds.cluster() && !feeds.hud_feed() && layers() == 0 && !feeds.wants_frames() && stock_back() && st.state == "off" &&
+           st.hud_state == "off" && st.cluster && st.hud && st.bmw_route);
+    feeds.set_cluster(true);
+    feeds.set_hud(true);
+    pump(2000, &f2);
+    ok("BMW's route: the app's settings sent again keep the map away",
+       !feeds.cluster() && !feeds.hud_feed() && layers() == 0 && stock_back());
+    feeds.set_bmw_route(false);
+    pump(2000, &f3);
+    st = feeds.status("decode");
+    ok("BMW's route ended: both back with the next frame", map_up() && status_of(0x323, kHud) == 1 && shown("map", f3) &&
+                                                             st.hud_state == "showing" && !st.bmw_route);
+    feeds.set_hud(false);
+    feeds.set_bmw_route(true);
+    feeds.set_cluster(false);
+    feeds.set_bmw_route(false);
+    pump(5000, &f1);
+    ok("Off chosen during BMW's route: off after it too, the stock map and box shown",
+       !feeds.cluster() && !feeds.hud_feed() && layers() == 0 && stock_back());
+}
+
+/* BMW's own route with the targets as cluster-render.conf ships them (the
+ * map with no linger, the turn box's hold and its small scene): the cluster
+ * is BMW's default, its map 0x1000300 and its turn box 0x1000310 shown, our
+ * map 0x10004f0 and both blanks 0x10004f1 and 0x10004f9 out of the slots,
+ * and nothing of ours asked for, mapped again or drawn while it guides, with
+ * BMW's map failing its fetch and BMW's navigation waking behind (what puts
+ * our shown map back: #367, #352, wake_republish, here on). */
+static void bmw_route_default()
+{
+    const uint64_t kHmiMap = 0x01000300, kMap = 0x010004f0, kSmall = 0x010004f9;
+    const std::vector<uint8_t> f1 = atlas(21), f2 = atlas(22);
+    Rig b(false, 6000, true);
+    b.feed.reset();
+    b.sc.targets[0].linger_ms = 0;
+    crs::TargetSpec small = b.sc.targets.back();
+    small.name = "guide_0x105_small"; small.scene_id = kSmall; small.content_class = 1024; small.pairs_with = "guide_0x105";
+    b.sc.targets.push_back(small);
+    b.sc.wake_republish = true;
+    b.start();
+    b.port.stock_map(0x100, kHmiMap);
+    b.port.stock_map(0x105, kBox);
+    FeedConfig fc;
+    fc.socket = b.path;
+    fc.video.level_bits = 0;
+    fc.guide_hold = true;
+    MapFeeds feeds(fc, true, false, 10);
+    feeds.set_stream(true, false, Picture::Shown);
+    std::vector<uint8_t> spare;
+    const auto pump = [&](int64_t ms, const std::vector<uint8_t> &frame) {
+        for (int64_t t = 0; t < ms; t += 5) {
+            b.now += 5;
+            if (t % 65 == 0 && feeds.wants_frames()) {
+                spare = frame;
+                spare[(size_t)(t / 65) % 1088] ^= 0x80;
+                feeds.offer(&spare, (uint64_t)b.now, b.now);
+            }
+            for (int round = 0; round < 400; round++) {
+                std::vector<pollfd> fds;
+                const size_t first = b.svc->poll_fds(&fds);
+                const int n = ::poll(fds.data(), fds.size(), 0);
+                b.port.tick(b.now);
+                b.svc->after_poll(fds, first, b.now);
+                const bool pending = feeds.cluster() && feeds.cluster()->wants_write();
+                feeds.poll(b.now);
+                if (round > 0 && n <= 0 && !pending)
+                    break;
+            }
+        }
+    };
+    const auto status_of = [&](uint64_t slot, uint64_t content) -> int {
+        const crs::SlotInfo *r = b.port.row(slot, content);
+        return r ? (int)r->map_status : -1;
+    };
+    const auto ours = [&]() {
+        return status_of(0x100, kMap) == 1 && status_of(0x100, kHmiMap) == 3 && status_of(0x105, kGuide) == 1 &&
+               status_of(0x105, kSmall) >= 0 && status_of(0x105, kBox) == 3;
+    };
+    const auto bmws = [&]() {
+        return status_of(0x100, kMap) == -1 && status_of(0x100, kHmiMap) == 1 && status_of(0x105, kGuide) == -1 &&
+               status_of(0x105, kSmall) == -1 && status_of(0x105, kBox) == 1;
+    };
+    pump(6000, f1);
+    ok("BMW's route, before it: our map and both blanks in the slots, BMW's map and box parked behind", ours());
+
+    feeds.set_bmw_route(true);
+    pump(1000, f2);
+    ok("BMW's route: our map and both blanks (0x10004f0, 0x10004f1, 0x10004f9) gone, BMW's map and turn box shown", bmws());
+    const int requests = b.port.requests, remaps = b.port.remaps, loads = b.port.loads;
+    const size_t taken = b.port.taken_over.size();
+    b.svc->slots().on_other_fetch_failed(kHmiMap, b.now);
+    pump(1000, f2);
+    b.svc->slots().on_other_unmapped(kHmiMap, b.now);   /* the event comes before the slot table */
+    b.port.stock_unmap(0x100, kHmiMap);
+    b.svc->slots().on_participant("00000000-0000-0000-0000-000000000004", b.now);
+    b.svc->slots().on_participant("00000000-0000-0000-0000-000000000003", b.now);
+    pump(40000, f2);
+    ok("BMW's map failing its fetch and BMW's navigation waking: nothing of ours asked for, taken over or mapped for 40 s",
+       b.port.requests == requests && b.port.remaps == remaps && b.port.loads == loads &&
+           b.port.taken_over.size() == taken && status_of(0x100, kMap) == -1 && status_of(0x105, kGuide) == -1 &&
+           status_of(0x105, kSmall) == -1 && b.svc->compositor().layers().empty());
+    b.port.stock_map(0x100, kHmiMap);
+    pump(1000, f2);
+    ok("BMW's map back: BMW's again", bmws());
+    feeds.set_bmw_route(false);
+    pump(6000, f2);
+    ok("BMW's route ended: our map and both blanks back", ours() && feeds.status("decode").state == "showing");
+    b.svc->slots().on_other_fetch_failed(kHmiMap, b.now);
+    pump(1000, f2);
+    b.svc->slots().on_other_unmapped(kHmiMap, b.now);   /* the event comes before the slot table */
+    b.port.stock_unmap(0x100, kHmiMap);
+    pump(1000, f2);
+    ok("and with ours shown that same failure does map ours again", b.port.remaps > remaps && status_of(0x100, kMap) == 1);
 }
 
 /* Only what the renderer needs goes over its socket. */
@@ -1754,6 +1875,7 @@ int main()
 
     guide_hold();
     show_off();
+    bmw_route_default();
     only_what_is_needed();
     {   /* (its own scope: the names of the rest of main) */
     /* ---- MapFeeds: the cluster, and the HUD's copy when it is on ---- */

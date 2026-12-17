@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "alt_screen.h"
+#include "bmw_route_link.h"
 #include "config.h"
 #include "control.h"
 #include "opt_in.h"
@@ -80,6 +81,8 @@ std::string status_line(const FeedStatus &s)
            ",\"hud_width_pct\":" + std::to_string(s.hud_width_pct) +
            ",\"hud_x\":" + std::to_string(s.hud_offset_x) + ",\"hud_y\":" + std::to_string(s.hud_offset_y) +
            ",\"hud_keep_shown\":" + (s.hud_keep_shown ? "1" : "0") +
+           /* only while BMW's own route keeps the map away */
+           (s.bmw_route ? ",\"bmw_route\":1" : "") +
            /* only while hosted: otherwise the line is as it always was */
            (s.hosted ? ",\"hosted\":1" : "") + "}";
 }
@@ -216,7 +219,7 @@ int serve(Config cfg)
         {"freeze_ms", 0, 600000},   {"freeze_min_fps", 1, 60},       {"alt_screen_port", 0, 65535},
         {"idle_ms", 1000, 600000},  {"blank_ms", 1000, 600000},
         {"alt_screen_uid", 0, 4294967294L}, {"gpu_copy", 0, 1},   {"hosted_vpp_scale", 0, 1},
-        {"always_packed", 0, 1},     {"map_updates", 0, 1}};
+        {"always_packed", 0, 1},     {"map_updates", 0, 1},          {"bmw_route_yield", 0, 1}};
     for (const Range &r : ranges)
         if (cfg.num(r.key) < r.lo || cfg.num(r.key) > r.hi) {
             log_error("%s must be from %ld to %ld", r.key, r.lo, r.hi);
@@ -308,6 +311,14 @@ int serve(Config cfg)
         return 1;
     }
 
+    /* After the signal mask: vsomeip's threads leave SIGINT and SIGTERM to
+     * sig_fd. */
+    BmwRouteLink bmw_route;
+    if (cfg.num("bmw_route_yield") != 1)
+        log_info("bmw route: off (bmw_route_yield 0): the map stays over BMW's route");
+    else if (!bmw_route.start(&err))
+        log_warn("bmw route: %s: the map stays over BMW's route", err.c_str());
+
     std::vector<uint8_t> frame;
     StatusLog status_log;
     int64_t last_status_write = -1;
@@ -337,8 +348,10 @@ int serve(Config cfg)
         p.push_back(pollfd{control.owner_fd(), POLLIN, 0});
         p.push_back(pollfd{producer.ready_fd(), POLLIN, 0});
         const size_t feed_fds_from = feed.poll_fds(&p);   /* each target's renderer socket and scale-worker wakeup fd */
+        p.push_back(pollfd{bmw_route.fd(), POLLIN, 0});
         /* A decoded frame wakes it (the producer's ready fd), and so do the
-         * renderer's socket and each scale worker's eventfd; otherwise poll
+         * renderer's socket, each scale worker's eventfd and BMW's route
+         * starting or ending; otherwise poll
          * every 250 ms while active or disconnected, and every 1000 ms while
          * idle and connected. */
         const int64_t wake = feed.wake_in_ms(now_ms());
@@ -358,6 +371,7 @@ int serve(Config cfg)
             control_ev = true;
         }
         const int64_t now = now_ms();
+        feed.set_bmw_route(bmw_route.poll(now));
         uint64_t id = 0;
         bool same = false;
         OutputPart part;
@@ -574,6 +588,7 @@ void define_keys(Config *cfg)
     cfg->define("state_file", "/var/opt/waze-on-cluster/state/waze-on-cluster.state.conf");
     cfg->define("map_state_file", "/var/opt/waze-on-cluster/map.state.conf");
     cfg->define("features_file", "/var/opt/waze-on-cluster/features.conf");
+    cfg->define("bmw_route_yield", "1");
     cfg->define("cluster", "1");
     cfg->define("hud", "0");
     cfg->define("hud_fps", "10");
