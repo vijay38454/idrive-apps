@@ -351,10 +351,11 @@ int serve(Config cfg)
         p.push_back(pollfd{bmw_route.fd(), POLLIN, 0});
         /* A decoded frame wakes it (the producer's ready fd), and so do the
          * renderer's socket, each scale worker's eventfd and BMW's route
-         * starting or ending; otherwise poll
-         * every 250 ms while active or disconnected, and every 1000 ms while
-         * idle and connected. */
-        const int64_t wake = feed.wake_in_ms(now_ms());
+         * starting or ending (its end also once its hold is over); otherwise
+         * poll every 250 ms while active or disconnected, and every 1000 ms
+         * while idle and connected. */
+        const int64_t feed_wake = feed.wake_in_ms(now_ms()), route_wake = bmw_route.wake_in_ms(now_ms());
+        const int64_t wake = route_wake >= 0 && (feed_wake < 0 || route_wake < feed_wake) ? route_wake : feed_wake;
         const int base_poll = (!active && feed.connected()) ? 1000 : 250;
         int n = poll(p.data(), p.size(), wake >= 0 && wake < base_poll ? (int)wake : base_poll);
         if (n < 0 && errno != EINTR)

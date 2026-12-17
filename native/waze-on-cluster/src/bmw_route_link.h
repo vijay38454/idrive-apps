@@ -18,8 +18,9 @@
  * subscribed only once the service has been offered for kSettleMs: a request
  * that comes before the provider's registration, and names a type, can stand
  * in the routing manager's table in its place. vsomeip's thread takes the
- * events; the main loop calls poll() each pass. The log has each change of
- * the two values. */
+ * events; the main loop calls poll() each pass, which hands them to the rule
+ * in the order they came. The log has each change of the two values, and
+ * when a route's end is held and was a recalculation. */
 #ifndef WOC_BMW_ROUTE_LINK_H
 #define WOC_BMW_ROUTE_LINK_H
 
@@ -29,6 +30,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "bmw_route.h"
 
@@ -52,6 +54,8 @@ public:
     int fd() const { return wake_[0]; }
     /* On the main loop: subscribes once due; whether BMW's route guides. */
     bool poll(int64_t now_ms);
+    /* How long until poll() ends a route held on; -1: none is. */
+    int64_t wake_in_ms(int64_t now_ms) const;
 
 private:
     void wake();
@@ -62,11 +66,18 @@ private:
     std::shared_ptr<vsomeip_v3::application> app_;
     std::thread thread_;
 
-    std::mutex mutex_;   /* up_, route_: written by vsomeip's thread */
+    /* A value that came, or the service gone. */
+    struct Event {
+        enum Kind { State, Provider, Gone } kind;
+        int value;
+    };
+    std::mutex mutex_;   /* up_, last_, events_: written by vsomeip's thread */
     bool up_ = false;
-    BmwRoute route_;
+    int last_[2] = {BmwRoute::kUnknown, BmwRoute::kUnknown};   /* by Kind */
+    std::vector<Event> events_;   /* for poll() */
 
     /* the main loop's */
+    BmwRoute route_;
     int64_t up_since_ms_ = -1;
     bool subscribed_ = false;
 };

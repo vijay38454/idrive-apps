@@ -4,7 +4,8 @@
  * (fake_vsomeip.cpp): the library missing, the application not initialising,
  * the one service asked for, its two events subscribed only once it has been
  * offered for kSettleMs, their values followed and each change logged once,
- * payloads that do not read, the service gone and back, the stop. */
+ * payloads that do not read, the service gone and back, a route's end held
+ * and the main loop woken for it, the stop. */
 #include <dlfcn.h>
 #include <poll.h>
 
@@ -102,8 +103,19 @@ int main(int, char **argv)
     ok("the same values again: no line, no wake", logged("") == 0 && !readable(l.fd()) && l.poll(now));
     state(1);
     ok("recalculating: still, one line", logged("bmw route: guidanceState 1") == 1 && l.poll(now));
+    logged("");
     state(0);
-    ok("ended: no", !l.poll(now));
+    state(1);
+    ok("a stop added, inactive and calculating between two polls: still, a line for each, nothing to wake for",
+       l.poll(now) && l.wake_in_ms(now) == -1 && logged("bmw route: ") == 4 && l.poll(now + 3447));
+    state(2);
+    l.poll(now += 3447);
+    logged("");
+    state(0);
+    ok("inactive alone: held, said once, the main loop to wake in a second",
+       l.poll(now) && l.poll(now + 999) && l.wake_in_ms(now) == BmwRoute::kEndHoldMs && l.wake_in_ms(now + 999) == 1 &&
+           logged("the route ends in 1000 ms unless") == 1);
+    ok("then no, with no event", !l.poll(now += 1000) && l.wake_in_ms(now) == -1 && logged("a recalculation") == 0);
     state(2);
     provider(1);
     ok("CarPlay named: no, its line", !l.poll(now) && logged("bmw route: guidingProvider 1") == 1);
@@ -120,6 +132,14 @@ int main(int, char **argv)
     logged("");
     offer(false);
     ok("the service gone: no at once, one line", readable(l.fd()) && !l.poll(now) && logged("Guidance service gone") == 1);
+    offer(true);
+    provider(0);
+    state(2);
+    l.poll(now);
+    state(0);
+    const bool held = l.poll(now);
+    offer(false);
+    ok("the service gone while the end is held: no at once", held && !l.poll(now) && l.wake_in_ms(now) == -1);
     offer(true);
     l.poll(now += 10000);
     l.poll(now += 10000);

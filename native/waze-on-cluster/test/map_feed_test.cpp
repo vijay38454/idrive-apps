@@ -56,8 +56,9 @@
  *   HUD's slots and the turn box's hold released, the stock map and box
  *   shown again, nothing asked of the renderer while off; the cluster, or
  *   both, again: the next frame shown, the hold back; the same while BMW's
- *   own route guides, the settings kept, with the targets as shipped BMW's
- *   default cluster (bmw_route_default);
+ *   own route guides, the settings kept, a stop added to it bringing neither
+ *   back, with the targets as shipped BMW's default cluster
+ *   (bmw_route_default);
  * - hosted by another app's scene (hosting): the map in its scene at the
  *   host's rect with the host's part of the picture, its own slot released;
  *   hidden by the host, no layer and nothing sent; shown again; the host
@@ -113,6 +114,7 @@
 #include "cluster_render/protocol.h"
 #include "test/fake_graph.h"
 #include "test/fake_port.h"
+#include "../src/bmw_route.h"
 #include "../src/map_feed.h"
 #include "src/log.h"
 #include "../src/map_feeds.h"
@@ -466,6 +468,32 @@ static void show_off()
     st = feeds.status("decode");
     ok("BMW's route ended: both back with the next frame", map_up() && status_of(0x323, kHud) == 1 && shown("map", f3) &&
                                                              st.hud_state == "showing" && !st.bmw_route);
+
+    /* A stop added to it, with the car's times (bmw_route_test), then its end */
+    BmwRoute route;
+    const auto follow_route = [&](int64_t ms) {
+        bool none = true;
+        for (const int64_t end = b.now + ms; b.now < end;) {
+            feeds.set_bmw_route(route.guides(b.now));
+            none = none && !feeds.cluster() && !feeds.hud_feed();
+            pump(5, &f1);
+        }
+        feeds.set_bmw_route(route.guides(b.now));
+        return none;
+    };
+    route.set_provider(0, b.now);
+    route.set_state(2, b.now);
+    follow_route(5000);
+    route.set_state(0, b.now);
+    route.set_state(1, b.now);
+    const bool away = follow_route(3447);
+    route.set_state(2, b.now);
+    ok("a stop added to BMW's route: no feed made at any time until it guides again",
+       away && follow_route(1000) && layers() == 0 && stock_back());
+    route.set_state(0, b.now);
+    ok("BMW's route inactive: no feed for a second, then both",
+       follow_route(BmwRoute::kEndHoldMs) && feeds.cluster() && feeds.hud_feed());
+    pump(2000, &f3);
     feeds.set_hud(false);
     feeds.set_bmw_route(true);
     feeds.set_cluster(false);

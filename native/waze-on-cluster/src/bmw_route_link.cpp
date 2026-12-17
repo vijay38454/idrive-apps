@@ -138,8 +138,10 @@ void BmwRouteLink::on_availability(bool up)
         if (up == up_)
             return;
         up_ = up;
-        if (!up)
-            route_.clear();
+        if (!up) {
+            last_[Event::State] = last_[Event::Provider] = BmwRoute::kUnknown;
+            events_.push_back(Event{Event::Gone, 0});
+        }
     }
     log_info("bmw route: the navigation's Guidance service %s", up ? "offered" : "gone");
     wake();
@@ -156,12 +158,11 @@ void BmwRouteLink::on_event(const std::shared_ptr<vsomeip::message> &msg, bool p
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (v == (provider ? route_.provider() : route_.state()))
+        const Event::Kind kind = provider ? Event::Provider : Event::State;
+        if (v == last_[kind])
             return;
-        if (provider)
-            route_.set_provider(v);
-        else
-            route_.set_state(v);
+        last_[kind] = v;
+        events_.push_back(Event{kind, v});
     }
     log_info("bmw route: %s %d", provider ? "guidingProvider" : "guidanceState", v);
     wake();
@@ -174,11 +175,26 @@ bool BmwRouteLink::poll(int64_t now_ms)
     char buf[64];
     while (read(wake_[0], buf, sizeof buf) > 0) {
     }
-    bool up, guides;
+    bool up;
+    std::vector<Event> events;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         up = up_;
-        guides = route_.guides();
+        events.swap(events_);
+    }
+    for (const Event &e : events) {
+        const bool held = route_.end_ms() >= 0;
+        if (e.kind == Event::Gone)
+            route_.clear();
+        else if (e.kind == Event::Provider)
+            route_.set_provider(e.value, now_ms);
+        else
+            route_.set_state(e.value, now_ms);
+        if (!held && route_.end_ms() >= 0)
+            log_info("bmw route: inactive: the route ends in %lld ms unless it is calculated again",
+                     (long long)BmwRoute::kEndHoldMs);
+        else if (held && route_.end_ms() < 0 && route_.guides(now_ms))
+            log_info("bmw route: a recalculation: the route goes on");
     }
     if (!up)
         up_since_ms_ = -1;
@@ -192,7 +208,13 @@ bool BmwRouteLink::poll(int64_t now_ms)
             app_->subscribe(kGuidance, kInstance, f.group, kMajor);
         }
     }
-    return guides;
+    return route_.guides(now_ms);
+}
+
+int64_t BmwRouteLink::wake_in_ms(int64_t now_ms) const
+{
+    /* one ended stays in route_ until the next event: nothing to wake for */
+    return app_ && route_.guides(now_ms) && route_.end_ms() >= 0 ? route_.end_ms() - now_ms : -1;
 }
 
 }  // namespace woc

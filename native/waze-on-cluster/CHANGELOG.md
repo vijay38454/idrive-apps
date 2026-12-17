@@ -3,8 +3,9 @@
 ## Unreleased
 
 While BMW's own navigation guides a route, the map is off on the cluster and
-the HUD, so they show BMW's map and turn box; it comes back once the route
-ends. A CarPlay or Android Auto route never hides it. `bmw_route_yield = 0`
+the HUD, so they show BMW's map and turn box; it comes back a second after
+the route ends, and stays away while the route is recalculated, as when a
+stop is added. A CarPlay or Android Auto route never hides it. `bmw_route_yield = 0`
 keeps the map shown.
 
 Save logs' wifi-power.txt also holds connman's errors when the car's P2P

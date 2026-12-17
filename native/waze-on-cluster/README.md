@@ -163,8 +163,9 @@ map is off on the cluster and the HUD, so they show BMW's map and turn box,
 and it comes back where **Show on** puts it once the route ends. The tool
 reads that from the navigation's Guidance service (0xFB1A,
 `src/bmw_route_link.h`): guidanceState active with no phone named in
-guidingProvider (`src/bmw_route.h`). A recalculation on the way changes
-nothing; a CarPlay or Android Auto route never hides the map, nor does
+guidingProvider (`src/bmw_route.h`). A recalculation on the way, which
+can come as inactive and then calculating, changes nothing: a route ends
+once it has been inactive for a second. A CarPlay or Android Auto route never hides the map, nor does
 anything not known. The app shows **Hidden while BMW navigation guides**.
 With `bmw_route_yield = 0` nothing is read and the map stays.
 
