@@ -78,6 +78,8 @@ void load_drop_ins(cld::Config *cfg, uid_t owner, std::vector<std::string> *repo
 /* wake_republish into *on: "0" off, "1" on. False, with err naming the
  * setting, for any other value. */
 bool wake_republish_setting(const cld::Config &cfg, bool *on, std::string *err);
+/* link_probe into *on, the same way. */
+bool link_probe_setting(const cld::Config &cfg, bool *on, std::string *err);
 
 /* The picture at path into *png: a regular file (a symlink to one too) of
  * at most kMaxPreview, not a device or a pipe. False with why, *png

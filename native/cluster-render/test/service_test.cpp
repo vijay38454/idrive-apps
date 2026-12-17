@@ -1595,6 +1595,53 @@ static void send_queue_every_5s()
         std::printf("cleanup failed\n");
 }
 
+/* The connection's measurement (ServiceConfig::link_probe): on, the trace has
+ * its queue second by second; off, never read. */
+static void link_probe_switch()
+{
+    char tmpl[] = "/tmp/crs-probe.XXXXXX";
+    const std::string dir = mkdtemp(tmpl) ? tmpl : "/tmp";
+    const std::string table = dir + "/tcp";
+    std::ofstream(table) << "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+                            "   1: 63C730A0:C001 61C730A0:7725 01 00042000:00000000 01:00000014 00000000  5000        0 2 1\n";
+    for (const bool on : {true, false}) {
+        Rig r;
+        r.sc.tcp_tables = {table};
+        r.sc.link_probe = on;
+        r.svc.reset();
+        r.start();
+        cr::Client a("waze", r.path);
+        r.clients = {&a};
+        r.pump(50);
+        cr::LayerOptions lo;
+        lo.target = "map";
+        const uint32_t map = a.video(lo, cr::VideoOptions());
+        uint64_t seq = 0;
+        std::vector<std::string> lines;
+        cld::log_lines_since(&seq, &lines);
+        for (int i = 0; i < 50; i++) {
+            const std::vector<uint8_t> f = atlas(1 + i * 3);
+            a.frame(map, f.data(), f.size(), (uint64_t)i + 1);
+            r.pump(100);
+        }
+        r.svc->slots().on_evidence(Evidence::Removal, "map: taken: fetch removed", r.now);
+        lines.clear();
+        cld::log_lines_since(&seq, &lines);
+        bool traced = false, low = false, found = false;
+        for (const std::string &l : lines) {
+            traced = traced || l.find("; send queue KB") != std::string::npos;
+            low = low || l.find("; queue low KB") != std::string::npos;
+            found = found || l.find("upload: the writes go over the TCP connection to") != std::string::npos;
+        }
+        ok(on ? "link_probe 1: the writes' connection found and its queue in the trace"
+              : "link_probe 0: the connection never looked for, the trace without it",
+           traced && low == on && found == on);
+        r.svc.reset();
+    }
+    if (std::system(("rm -rf " + dir).c_str()) != 0)
+        std::printf("cleanup failed\n");
+}
+
 static void repeats()
 {
     const std::vector<uint8_t> f1 = atlas(1);
@@ -5555,6 +5602,7 @@ int main()
     shader_pacing();
     repeats();
     send_queue_every_5s();
+    link_probe_switch();
     fresh_frames();
     fresh_frames_give_way();
     hidden_host_across_targets();

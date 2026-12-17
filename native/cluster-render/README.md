@@ -240,6 +240,8 @@ within one budget (`src/governor.h`, `kit/upload_pacer.h`):
   - The head unit's TCP segments retransmitted (`/proc/net/snmp`).
   - The slowest reply to a DCSM heartbeat.
 
+  `link_probe = 0` leaves out the first two: neither file is read for them.
+
   None of these steers the cap.
 - Within the cap the top layers write first. A video frame whose exact
   write the budget cannot cover goes as packed 4x4 blocks (with

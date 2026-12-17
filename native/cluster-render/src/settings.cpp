@@ -269,6 +269,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("upload_burst_ms", "250");
     cfg->define("slow_flush_ms", "150");
     cfg->define("wake_republish", "0");
+    cfg->define("link_probe", "1");
     cfg->define("shader_pace_ms", "125");
     cfg->define("shader_burst", "16");
     cfg->define("loss_guard_window_ms", "10000");
@@ -488,15 +489,26 @@ bool read_preview(const std::string &path, std::vector<char> *png, std::string *
     return why->empty();
 }
 
-bool wake_republish_setting(const cld::Config &cfg, bool *on, std::string *err)
+/* The setting key into *on: "0" off, "1" on; else false, err naming it. */
+static bool on_off_setting(const cld::Config &cfg, const char *key, bool *on, std::string *err)
 {
-    const std::string v = cfg.str("wake_republish");
+    const std::string v = cfg.str(key);
     if (v != "0" && v != "1") {
-        *err = "wake_republish must be 0 or 1, not \"" + v + "\"";
+        *err = std::string(key) + " must be 0 or 1, not \"" + v + "\"";
         return false;
     }
     *on = v == "1";
     return true;
+}
+
+bool wake_republish_setting(const cld::Config &cfg, bool *on, std::string *err)
+{
+    return on_off_setting(cfg, "wake_republish", on, err);
+}
+
+bool link_probe_setting(const cld::Config &cfg, bool *on, std::string *err)
+{
+    return on_off_setting(cfg, "link_probe", on, err);
 }
 
 }  // namespace crs

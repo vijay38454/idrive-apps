@@ -120,9 +120,16 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
     if (generation == 7)
         sc.ceiling.kombi = kombi_variant("/dev/shm/rawcodingdata");
     sc.tcp_tables = {"/proc/net/tcp", "/proc/net/tcp6"};
+    bool link_probe = false;
+    if (!link_probe_setting(cfg, &link_probe, err))
+        return false;
     if (generation != 8) {
-        sc.link_probe = true;
-        sc.snmp_path = "/proc/net/snmp";
+        cld::log('I', "link_probe = %d: %s", link_probe ? 1 : 0,
+                 link_probe ? "the upload's connection read from /proc/net/tcp every 100 ms while writes go"
+                            : "the upload's connection not measured");
+        sc.link_probe = link_probe;
+        if (link_probe)
+            sc.snmp_path = "/proc/net/snmp";
     }
     return true;
 }

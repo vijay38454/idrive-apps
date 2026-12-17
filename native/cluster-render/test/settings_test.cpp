@@ -165,6 +165,29 @@ static void wake_republish()
     }
 }
 
+/* main17: the link measurement on as shipped; 0 and 1 taken, any other
+ * value refused naming the setting. */
+static void link_probe()
+{
+    std::string err;
+    bool on = false;
+    {
+        cld::Config c;
+        define_keys(&c);
+        ok("link_probe: the shipped cluster-render.conf sets 1, on",
+           c.load("cluster-render.conf", &err) && c.str("link_probe") == "1" && link_probe_setting(c, &on, &err) && on);
+    }
+    cld::Config c = base();
+    ok("link_probe = 0: off", c.set_pair("link_probe = 0", &err) && link_probe_setting(c, &on, &err) && !on);
+    ok("link_probe = 1: on", c.set_pair("link_probe = 1", &err) && link_probe_setting(c, &on, &err) && on);
+    for (const char *bad : {"yes", "2", "", "01", "-1"}) {
+        err.clear();
+        const bool refused = c.set_pair(std::string("link_probe = ") + bad, &err) && !link_probe_setting(c, &on, &err) &&
+                             starts(err, "link_probe must be 0 or 1");
+        ok((std::string("link_probe = \"") + bad + "\": refused, the setting named").c_str(), refused);
+    }
+}
+
 int main()
 {
     char tmpl[] = "/tmp/settings_test.XXXXXX";
@@ -467,6 +490,7 @@ int main()
     }
     upload_floor();
     wake_republish();
+    link_probe();
 
     const int removed = std::system(("rm -rf " + dir).c_str());
     (void)removed;

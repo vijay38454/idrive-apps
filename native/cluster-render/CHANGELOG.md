@@ -6,7 +6,8 @@ Test copy 0.8.20-main17: the changes from here to the line of 0.8.20-main16.
 An app is not kept off the cluster because the renderer put the map back by itself.
 
 The log records, second by second, how the connection to the cluster keeps up
-with the map's upload and how fast the cluster answers.
+with the map's upload and how fast the cluster answers. `link_probe = 0` in
+the local settings turns the connection's measurement off.
 
 Maps on cluster can send just the changed parts of a moving map, share
 repeated colours and details within a frame, and restore the sharp picture
